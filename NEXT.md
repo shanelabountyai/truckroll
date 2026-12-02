@@ -1,5 +1,42 @@
 # NEXT
 
+## ▶ 2026-12-02: Truckroll deploy prep for the live gate (branch `deploy/prep-2026-12-02`, one draft PR, **not deployed**)
+Shane chose deploy prep in chat on 2026-12-02 ahead of his live gate (Mon 2026-12-07). This run prepared code, config and
+docs; it created no project, database, domain or variable and deployed nothing. Judgment calls: D-81 to D-86.
+- **Prepared:** `docs/DEPLOY.md` (Vercel + Neon hand steps, variable names and sources, smoke checks, live-gate
+  checklist); README "Demo" section (not deployed, points at DEMO.md and DEPLOY.md); `src/proxy.ts` + `src/lib/demo-access.ts`
+  (the shared demo password in front of every route but `/api/cron` and `/api/v1/**`; **found:** nothing called core's
+  gate before, so a public `/demo` would have signed anyone in as an owner; D-82; `FOUNDATION_PATCHES.md` new);
+  the nightly demo reset in `/api/cron` behind `DEMO_MODE=1` + `TRUCKROLL_DEMO_RESET=1`, reusing the seed moved unchanged to
+  `src/lib/dispatch/demo-seed.ts` (D-83); `npm run db:migrate:hosted` / `seed:hosted` (gitignored `.env.hosted`);
+  Production-only builds that also build a Redeploy (D-84).
+- **Solver hosting (D-81):** a second Vercel project from the same repo, Root Directory `solver`, Vercel's zero-config
+  FastAPI; no new account. `POST /solve` takes an optional bearer `SOLVER_TOKEN` (unset off Vercel = open as before; on
+  Vercel without it = 503), checked before the body; the app sends it when set. Solving unchanged (same bytes).
+  `du -sh` of the solver's installed packages: 216M, under the documented 500 MB Python limit; cold start not measured.
+- **Review:** an agent that had not seen the work checked the diff and DEPLOY.md against the code: 2 must-fix (the token
+  check ran after body validation; a Redeploy of the same commit was skipped by `ignoreCommand`) and 4 should-fix, all
+  fixed; 6 notes, 5 fixed (VERCEL system variables, log emails, `SMS_ENABLED=0`, the not-set list, wording), 1 kept
+  (the app rebuilds on solver-only changes; harmless).
+- **Gate here (cloud sandbox), exit codes:** `npm ci` 0 (D-12 engine stub, env only); `npm run lint` 0 (0 errors, 1 old
+  warning); `npm run typecheck` 0; `foundation:drift` clean against v1.7.0; migrations 27/27 applied to Postgres **16**
+  with the D-12 `psql` stand-in (D-86; `prisma migrate deploy` / `migrate diff` not run, engine blocked); `npx vitest run`
+  0 (67 files, 767 passed, 25 skipped, solver on :7801, `TRUCKROLL_REQUIRE_SOLVER=1`); `npx playwright test` 0 (25 passed);
+  `foundation:check-modules` 0 (after installing rsync here); solver `pytest -q` 0 (145 passed); solver vitest subset 0
+  (7 files, 152 passed); `bench.py 20` 0 (worst p95 50 ms, limit 2,000 ms, 18 synthetic fixtures); `npm run build` 0
+  (CI's placeholder env; the build lists "Proxy (Middleware)"). Also: a local production build with `VERCEL=1` answered
+  401 without the password and 200 with it, `/api/cron` reseeded both shops; the solver with `VERCEL=1` answered 401/503/200
+  as designed. CI on the PR is the gate for Postgres 17 and the real Prisma CLI.
+- **Not verified:** anything on Vercel or Neon (FastAPI detection, bundle size there, cold start, Deployment Protection
+  on `*.vercel.app`, `proxy.ts` on Vercel, the cron firing, `rolbypassrls`); a plan through the deployed solver.
+- **Needs Shane:** confirm the Vercel/Neon plan fits (not looked up); how hiring managers get the password; an Anthropic
+  key if stop 12 should run on the deployed address.
+- **You:** (1) review and merge the PR once CI is green; (2) Neon project + `rolbypassrls` check (DEPLOY step 2);
+  (3) Vercel app project (step 3); (4) Vercel solver project, `SOLVER_TOKEN`, Deployment Protection, system variables
+  (step 4); (5) `.env.hosted`, `npm run db:migrate:hosted`, `npm run seed:hosted` (step 5); (6) app variables and deploy
+  (steps 6–7); (7) smoke checks 9.1–9.6; (8) the address in the README (step 8); (9) click through `docs/DEMO.md` stops
+  12, 13, 17; (10) the live-gate checklist in `docs/DEPLOY.md` on Mon 2026-12-07.
+
 ## ▶ 2026-11-24: Truckroll portfolio pack (branch `portfolio-pack/2026-11-24`, PR #10, docs only; merged 2026-11-24 as `e15be14` on Shane's approval, CI green on `main`)
 **Not deployed.** A closeout pack for the portfolio, minus live verification. The 2026-11-23 attempt left only the brief
 doc; why it stopped is unknown. Judgment calls: D-75 to D-80.
