@@ -22,6 +22,11 @@ describe('the nightly demo reset', () => {
     expect(seed).toHaveBeenCalledTimes(1);
   });
 
+  it('drops the demo member email the seed names, since the cron logs its answer', async () => {
+    const seed = vi.fn(async () => ['acme: 6 technicians, 24 jobs a day: 2026-12-02 to plan (member@acme.demo.test is Muskogee One)']);
+    expect(await demoReset({ DEMO_MODE: '1', TRUCKROLL_DEMO_RESET: '1' }, seed)).toEqual({ ran: true, lines: ['acme: 6 technicians, 24 jobs a day: 2026-12-02 to plan'] });
+  });
+
   it('a failing seed is reported in the answer, not thrown past the other cron jobs', async () => {
     const seed = vi.fn(async () => {
       throw new Error('seed: the 2026-12-06 plan failed the checker (x)');

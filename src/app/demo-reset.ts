@@ -21,7 +21,9 @@ export async function demoReset(
 ): Promise<DemoReset> {
   if (!demoResetOn(e)) return { ran: false, why: 'off (needs DEMO_MODE=1 and TRUCKROLL_DEMO_RESET=1)' };
   try {
-    return { ran: true, lines: await seed() };
+    // The seed's lines end "(member@acme.demo.test is Muskogee One)"; the cron logs its answer, and logs carry no
+    // email address (src/core/log.ts), synthetic or not, so that suffix is dropped.
+    return { ran: true, lines: (await seed()).map((l) => l.replace(/ \([^()]*@[^()]*\)$/, '')) };
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);
     log('truckroll.demo_reset_failed', { why });
