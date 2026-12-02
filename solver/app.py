@@ -1,6 +1,9 @@
 """FastAPI service: POST /solve (PRD §5). Stateless; the caller's checker validates every plan (D-03)."""
 
-from fastapi import FastAPI
+import hmac
+import os
+
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from contract import SolveRequest
@@ -14,8 +17,24 @@ def health() -> dict:
     return {"ok": True}
 
 
+def refused(authorization: str | None) -> Response | None:
+    """D-81: who may call POST /solve. SOLVER_TOKEN unset off Vercel (laptop, CI) = open, as before. SOLVER_TOKEN set =
+    `Authorization: Bearer <token>` required (constant-time compare). On Vercel (VERCEL set) with no token: 503, fails
+    closed, so a deployed solver is never an open compute endpoint. Read per request; never echoes the token."""
+    token = os.environ.get("SOLVER_TOKEN", "")
+    if not token:
+        if os.environ.get("VERCEL"):
+            return JSONResponse(status_code=503, content={"error": "not-configured"})
+        return None
+    if hmac.compare_digest((authorization or "").encode(), f"Bearer {token}".encode()):
+        return None
+    return JSONResponse(status_code=401, content={"error": "unauthorized"})
+
+
 @app.post("/solve")
-def solve_endpoint(req: SolveRequest) -> Response:
+def solve_endpoint(req: SolveRequest, request: Request) -> Response:
+    if (r := refused(request.headers.get("authorization"))) is not None:
+        return r
     # Canonical bytes (sorted keys, no spaces): the same request gives the same body (TR-04). A search the clock cut
     # short returns no plan at all (503), never a plan that depends on machine speed (D-18).
     try:

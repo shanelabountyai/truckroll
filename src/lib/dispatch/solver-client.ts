@@ -2,7 +2,8 @@ import { PinConflictError, type ProblemInput } from './contract';
 
 // The app's only way to the Python solver (PRD §5): POST $SOLVER_URL/solve. The response is untrusted JSON; the caller
 // runs it through checkPlan before anything is saved (D-03, TR-02). SOLVER_URL is read here rather than in core env.ts,
-// which is template-owned (D-26). It names an internal service and carries no secret.
+// which is template-owned (D-26). It names an internal service and carries no secret. SOLVER_TOKEN (D-81, the deployed
+// solver's bearer, read here for the same reason) is sent only when set; unset = no header, as on a laptop and in CI.
 export const DEFAULT_SOLVER_URL = 'http://127.0.0.1:7801';
 export const SOLVE_TIME_LIMIT_MS = 5000;
 
@@ -14,11 +15,12 @@ export class SolverUnavailable extends Error {
 
 export async function solveProblem(problem: ProblemInput, timeLimitMs = SOLVE_TIME_LIMIT_MS): Promise<unknown> {
   const base = (process.env.SOLVER_URL || DEFAULT_SOLVER_URL).replace(/\/+$/, '');
+  const token = process.env.SOLVER_TOKEN;
   let res: Response;
   try {
     res = await fetch(`${base}/solve`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
       body: JSON.stringify({ problem, timeLimitMs }),
       signal: AbortSignal.timeout(timeLimitMs + 10_000),
       cache: 'no-store',
