@@ -28,7 +28,17 @@ def test_no_token_off_vercel_is_open_as_before(body):
 def test_no_token_on_vercel_fails_closed(monkeypatch, body):
     monkeypatch.setenv("VERCEL", "1")
     res = TestClient(app).post("/solve", json=body)
-    assert res.status_code == 503 and res.json() == {"error": "not-configured"}
+    assert res.status_code == 503 and res.json() == {"detail": "not-configured"}
+
+
+@pytest.mark.parametrize("payload", [{}, {"problem": "junk"}])
+def test_the_token_is_checked_before_the_body_is_validated(monkeypatch, payload):
+    # Review finding: a check inside the handler ran only after FastAPI validated the body (422 for anyone).
+    monkeypatch.setenv("VERCEL", "1")
+    assert TestClient(app).post("/solve", json=payload).status_code == 503
+    monkeypatch.setenv("SOLVER_TOKEN", "s3cret-token-value-0123")
+    res = TestClient(app).post("/solve", json=payload)
+    assert res.status_code == 401 and "timeLimitMs" not in res.text
 
 
 @pytest.mark.parametrize("header", [None, "Bearer wrong-token-value", "s3cret-token-value-0123", "Basic s3cret-token-value-0123"])
