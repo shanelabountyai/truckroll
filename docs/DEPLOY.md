@@ -7,7 +7,7 @@ marked **You:**. Decisions behind it: D-81 to D-86 in `docs/truckroll/DECISIONS.
 
 Still true once deployed: synthetic data only (two made-up shops around Muskogee and Tahlequah, fictional
 918-555-01xx numbers), no real SMS (approved ETA texts land in the captured-message store, D-05, D-49), no email, and
-no paid maps (D-01). Do not call it live until step 9's checks pass.
+no paid maps (D-01). Until step 9's checks pass, it is "not deployed"; after them, "deployed behind a shared password".
 
 ## The shape
 
@@ -30,20 +30,21 @@ Names only. A value never goes in this repository, a cloud session or CI. Set ea
 | Name | Value | Where it comes from | Without it |
 |---|---|---|---|
 | `DATABASE_URL` | `<Neon owner role, pooled>` | Neon → Connect → the owner role, **pooled** (host has `-pooler`). RLS stays off (D-85), so the app connects as the owner. | The app refuses to start (`Invalid environment: DATABASE_URL`). |
-| `AUTH_SECRET` | `<generate: openssl rand -hex 32>` | You. 32+ characters. The **same value** goes in your `.env.hosted` (step 5): the seed seals the demo TOTP secrets with it. Changing it later signs everyone out. | Refuses to start. |
+| `AUTH_SECRET` | `<generate: openssl rand -hex 32>` | You. 32+ characters. The **same value** goes in your `.env.hosted` (step 5): the seed seals the demo accounts' TOTP secrets with it. `/demo` sign-in works either way, but a mismatch (or changing it later) leaves those TOTP secrets unreadable; re-run `npm run seed:hosted` with the new value. | Refuses to start. |
 | `APP_URL` | `https://<the app's address>` | The Vercel address you settle on in step 3 (origin only, no trailing slash). | Refuses to start. |
 | `EMAIL_ENABLED` | `0` | Literal. On Vercel Production the app refuses to start unless email is configured or switched off; Truckroll sends no email. | Refuses to start (`RESEND_API_KEY, EMAIL_FROM`). |
+| `SMS_ENABLED` | `0` | Literal. A guard: nothing in Truckroll calls the SMS sender (ETA texts are captured, D-49), and with this set nothing could. | Nothing changes today. |
 | `DEMO_MODE` | `1` | Literal. Turns on `/demo`, the only sign-in with email off. | `/demo` is a 404. |
 | `DEMO_ACCESS_PASSWORD` | `<you choose; 16+ characters suggested>` | You, and you give it to the people you demo to. Changing it needs a redeploy. | Every page answers 503 (the gate fails closed on Vercel). |
 | `CRON_SECRET` | `<generate: openssl rand -hex 16>` | You. 16+ characters. Vercel Cron sends it to `/api/cron` as a bearer. | `/api/cron` answers 401; no nightly reset. |
 | `SOLVER_URL` | `https://<the solver project's address>` | Step 4's production address, no trailing path. | **Plan the day** says the planner is unavailable (it falls back to `http://127.0.0.1:7801`). |
 | `SOLVER_TOKEN` | `<generate: openssl rand -hex 32>` | You. The **same value** in both projects. | The solver answers 503 (on Vercel) or 401; the board says the planner is unavailable. |
-| `TRUCKROLL_DEMO_RESET` | `1` | Literal. The nightly reset of the demo days (D-83). | The board's "today" is empty from the day after your last seed. |
+| `TRUCKROLL_DEMO_RESET` | `1` | Literal. The nightly reset of the demo days (D-83). | The seed also makes tomorrow, so from the second day after your last seed the board's "today" is empty. |
 | `ANTHROPIC_API_KEY` | optional | Only for DEMO.md stop 12 (Claude-written ETA drafts, D-85). Capped at $1.00/month per demo org by `withBudget`. | Every ETA draft uses the fixed template (D-06). |
 
 Read by the app but **not** set here: `DIRECT_URL` (only migrations use it, and they run from your laptop),
 `DATABASE_URL_SYSTEM` and `RLS_MODE` (RLS off, D-85), `RESEND_API_KEY` / `EMAIL_FROM` / `EMAIL_SANDBOX_TO`,
-`TWILIO_*` / `SMS_*` (no real SMS, D-05), `STRIPE_*` (billing removed, D-08), `SSO_*`, `ALLOW_CLOUD_DB` (only for your
+`TWILIO_*` / `SMS_SANDBOX_TO` (no real SMS, D-05), `AI_ENABLED` (the AI kill switch; leave unset), `SHADOW_DATABASE_URL` (CI's migration diff only), `STRIPE_*` (billing removed, D-08), `SSO_*`, `ALLOW_CLOUD_DB` (only for your
 laptop's `.env.hosted`), `WEBHOOK_ALLOW_PRIVATE` (refused in production), `NODE_ENV`.
 
 ### Solver project (`truckroll-solver`)
@@ -79,8 +80,11 @@ laptop's `.env.hosted`), `WEBHOOK_ALLOW_PRIVATE` (refused in production), `NODE_
      this project, or give it a custom domain (custom production domains are outside Standard Protection). The
      bearer token is what guards `POST /solve`. Vercel's page is ambiguous about whether the production
      `*.vercel.app` address is protected under Standard Protection, so check with step 9.1.
-   - Redeploy after setting the variable. In the build log: the dependencies from `pyproject.toml` installing
-     (`ortools==9.15.6755` among them). In this sandbox they took 216 MB installed; Vercel's documented Python limit
+   - Settings → Environment Variables: leave "Automatically expose System Environment Variables" on (do the same in
+     the app project). The solver and the app's password gate fail closed only when they can see `VERCEL` at runtime;
+     with it hidden and a token or password missing, they would be open instead of answering 503.
+   - Redeploy after setting the variable (both `vercel.json` files build a Redeploy of the same commit; D-84). In the build log: the dependencies from `pyproject.toml` installing
+     (`ortools==9.15.6755` among them). In this sandbox `du -sh` gave 216M for the installed packages (pip and the test extras included); Vercel's documented Python limit
      is 500 MB.
 5. **You: migrate and seed from your laptop** (one time; the nightly cron keeps it fresh after that). In your
    `truckroll` folder, on `main` after the merge, with `npm ci` done, create `.env.hosted` (gitignored by `.env.*`):
@@ -111,7 +115,8 @@ laptop's `.env.hosted`), `WEBHOOK_ALLOW_PRIVATE` (refused in production), `NODE_
    the address and "behind a shared password". Never put the password in the repository.
 9. **You: smoke checks**, in this order. `$APP`, `$SOLVER` are the two addresses.
    1. Solver: `curl $SOLVER/health` → `{"ok":true}` with no Vercel login page. `curl -X POST $SOLVER/solve -H
-      'content-type: application/json' -d '{}'` → 401 (no token). The first call after a quiet spell may be slow
+      'content-type: application/json' -d '{}'` → 401 (no token; the token is checked before the body). A 503 here
+      means the solver project has no `SOLVER_TOKEN`. The first call after a quiet spell may be slow
       (cold start; not measured on Vercel).
    2. App gate: `curl -I $APP/` → 401 with `WWW-Authenticate: Basic`. In a private window, any username and the
       password → the home page.
@@ -123,7 +128,7 @@ laptop's `.env.hosted`), `WEBHOOK_ALLOW_PRIVATE` (refused in production), `NODE_
       shows 24 jobs and 6 technicians. Press **Plan the day**: "Plan saved: 24 stops, 0 unassigned" (or with your
       pin). This is the first call from the app to the deployed solver; if it says the planner is unavailable, check
       `SOLVER_URL`, `SOLVER_TOKEN` in both projects, and step 4's Deployment Protection.
-   6. Walk the README's "Demo script" steps 1–8 once, top to bottom (the live gate's "one clean end-to-end flow").
+   6. Walk the README's "Demo script" steps 1–8 once, top to bottom (the gate's "one clean end-to-end flow").
 10. **You: the nightly reset.** The next morning, read the app's runtime log line `cron.done` and its `demoReset`
     field (Vercel Hobby fires a daily cron somewhere in the scheduled hour: 06:00–06:59 UTC, which is midnight to
     1 a.m. in Chicago in winter).
@@ -134,7 +139,7 @@ laptop's `.env.hosted`), `WEBHOOK_ALLOW_PRIVATE` (refused in production), `NODE_
 |---|---|---|
 | **Public URL** | Step 9.2: the address answers 401 without the password and the home page with it, from a phone on cellular. | D-82 |
 | **Seeded demo path** | Step 9.4 on the morning of the 7th (or the nightly reset's log line): `demoReset.ran: true` with that day as "to plan". Step 9.5: 24 jobs / 6 technicians on today; **Metrics** on yesterday shows 23 done and 1 can't complete. | D-83, D-58 |
-| **One clean end-to-end flow** | Step 9.6: README "Demo script" 1–8 on the live URL: pin, Plan the day, the technician's phone, the 10:40 emergency re-plan, ETA texts approved, metrics, Globex sees nothing of Acme's. Note any step that differs from the script. | CI e2e (`e2e/dispatch.spec.ts`) on a laptop-style build; not yet on Vercel |
+| **One clean end-to-end flow** | Step 9.6: README "Demo script" 1–8 on the deployed address (behind the password): pin, Plan the day, the technician's phone, the 10:40 emergency re-plan, ETA texts approved, metrics, Globex sees nothing of Acme's. Note any step that differs from the script. | CI e2e (`e2e/dispatch.spec.ts`) on a laptop-style build; not yet on Vercel |
 | **Design implemented** | The navy header and amber mark, blue actions, red emergencies, timeline per technician (D-60, D-61); open the board and My day at phone width (390 px, no sideways scroll; DEMO.md stop 18). | `e2e/design.spec.ts` (axe WCAG 2.1 AA) |
 | **README demo script** | README "Demo" points at `docs/DEMO.md` and this file; after step 8 it carries the address. The "Demo script" section's steps match what you saw in 9.6. | This PR (no address yet) |
 | **Your click-through** | `docs/DEMO.md` stops **12** (a Claude-written ETA draft: set `ANTHROPIC_API_KEY` in the app project and redeploy, or run it on your laptop; D-85), **13** (Audit log lists each `dispatch.eta_approved`), **17** (`admin@globex.demo.test`: Globex's own board, none of Acme's data). Mark each in DEMO.md. | Not yet clicked through by Shane |
@@ -156,7 +161,7 @@ laptop's `.env.hosted`), `WEBHOOK_ALLOW_PRIVATE` (refused in production), `NODE_
 Checked here:
 
 - The solver with the token (`uvicorn`, `VERCEL=1`): `/health` 200 without a token; `POST /solve` 401 without or
-  with a wrong bearer, 200 with the right one in 66 ms on fixture `03-demo-day`, and the same bytes as the open
+  with a wrong bearer (and, after the review fix, 401 for an empty body too: `solver/tests/test_auth.py`), 200 with the right one in 66 ms on fixture `03-demo-day`, and the same bytes as the open
   laptop solver; with `VERCEL=1` and no token, 503.
 - A local production build of the app with `VERCEL=1`, `DEMO_ACCESS_PASSWORD`, `DEMO_MODE=1`, `CRON_SECRET` and
   `TRUCKROLL_DEMO_RESET=1` against Postgres 16: `/`, `/demo` and `/api/health` 401 without the password and 200 with
@@ -183,4 +188,4 @@ Docs read on 2026-12-02 for these steps: [Vercel FastAPI](https://vercel.com/doc
   once-a-day cron for Hobby, but the bundle-limit changelog does not say which plans it covers, and this run did not
   look up Hobby's terms of use or either provider's prices. Confirm your plan fits before step 3.
 - **The password.** Decide how a hiring manager gets `DEMO_ACCESS_PASSWORD`; it must not be written in the repo.
-- **Stop 12** needs an Anthropic key in the app project if you want it on the live URL (D-85).
+- **Stop 12** needs an Anthropic key in the app project if you want it on the deployed address (D-85).
