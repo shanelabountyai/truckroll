@@ -15,6 +15,12 @@ How it fits together: `solver/` is a Python service (FastAPI + Google OR-Tools, 
 never trusts it: every plan passes the TypeScript checker `src/lib/dispatch/check.ts` before it is saved. Invariants
 TR-01 to TR-06 are in `tests/truckroll/`.
 
+### Demo
+
+**Not deployed**: there is no public URL yet. The stop-by-stop walk-through, with which automated test covers each
+stop, is `docs/DEMO.md`; the steps to put it on Vercel + Neon behind a shared demo password, and the live-gate
+checklist, are `docs/DEPLOY.md`. The demo script below runs on a laptop today.
+
 ### Run it locally
 
 ```bash
