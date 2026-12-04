@@ -5,6 +5,9 @@ import { approveEtas, discardEta, draftEtas, editEta } from './actions';
 
 export type EtaRow = {
   id: string;
+  jobId: string;
+  /** UX-S5 (D-88): what an edit must keep (etaEditHint); null when the plan no longer routes the job. */
+  hint: string | null;
   jobRef: string;
   customer: string;
   phone: string | null;
@@ -76,7 +79,8 @@ export function EtaPanel({ slug, date, rows, aiConfigured, flash }: { slug: stri
                   <summary style={{ fontWeight: 600, color: C.blue }}>Edit</summary>
                   <ActionForm action={bind(editEta)}>
                     <input type="hidden" name="id" value={r.id} />
-                    <textarea name="body" defaultValue={r.body} rows={4} style={{ width: '100%', fontSize: 14 }} aria-label={`Edit ETA text for ${r.jobRef}`} />
+                    <textarea name="body" defaultValue={r.body} rows={4} style={{ width: '100%', fontSize: 14 }} aria-label={`Edit ETA text for ${r.jobRef}`} aria-describedby={r.hint ? `eta-hint-${r.id}` : undefined} />
+                    {r.hint && <small id={`eta-hint-${r.id}`} style={{ display: 'block', fontSize: 13, color: C.text2 }}>{r.hint} An edit that breaks these isn’t saved.</small>}
                     <button type="submit" style={{ ...btn.secondary, marginTop: 6 }} aria-label={`Save ETA text for ${r.jobRef}`}>Save</button>
                   </ActionForm>
                 </details>

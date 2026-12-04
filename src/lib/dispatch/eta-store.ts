@@ -3,7 +3,7 @@ import { inOrg, type OrgCtx } from '@/core/authz/guards';
 import { withOrg, type Tx } from '@/core/db/rls';
 import { Refused } from '@/core/errors';
 import { Plan as PlanSchema } from './contract';
-import { bodySha256, etaFacts, type EtaFacts, type EtaJob } from './eta';
+import { bodySha256, etaEditHint, etaFacts, etaTextProblem, type EtaFacts, type EtaJob } from './eta';
 import { draftEta, type EtaModel } from './eta-llm';
 import { currentPlan, lockDispatch } from './plan-store';
 import { isDispatcher } from './roles';
@@ -72,11 +72,36 @@ async function findDraft(tx: Tx, ctx: OrgCtx, id: string) {
   return t;
 }
 
-/** A dispatcher's edit of a draft. The body changes, so any approval of the old body no longer matches (TR-06). */
+/**
+ * The facts one draft was written from: its own plan (not the day's current one), its job and that job's technician on
+ * that plan. Null when the plan can't be read or no longer routes the job (then the edit can't be checked).
+ */
+export async function draftFacts(tx: Tx, ctx: OrgCtx, t: { planId: string; jobId: string }): Promise<EtaFacts | null> {
+  const [plan, job, org, techs] = await Promise.all([
+    tx.dispatchPlan.findFirst({ where: { ...inOrg(ctx), id: t.planId }, select: { plan: true, date: true } }),
+    tx.job.findFirst({ where: { ...inOrg(ctx), id: t.jobId } }),
+    tx.org.findUniqueOrThrow({ where: { id: ctx.orgId }, select: { name: true } }),
+    tx.technician.findMany({ where: inOrg(ctx), select: { id: true, name: true } }),
+  ]);
+  const parsed = plan ? PlanSchema.safeParse(plan.plan) : null;
+  if (!plan || !job || !parsed?.success) return null;
+  const facts = etaFacts({ plan: parsed.data, date: isoDay(plan.date), shop: org.name, jobs: new Map([[job.id, job]]), techNames: new Map(techs.map((x) => [x.id, x.name])) });
+  return facts[0] ?? null;
+}
+
+/**
+ * A dispatcher's edit of a draft. The body changes, so any approval of the old body no longer matches (TR-06).
+ * UX-S5 (D-88): the edited text must pass the same D-51 checks (etaTextProblem) a model's text passes before it can be
+ * a draft, against the facts the draft was written from. A refused edit changes nothing.
+ */
 export async function editEtaText(tx: Tx, ctx: OrgCtx, id: string, body: string): Promise<string> {
   const t = await findDraft(tx, ctx, id);
   if (!t) return 'notFound';
   if (t.status !== 'draft') throw new Refused(`The ETA text for job ${t.job.ref} was already ${t.status}; it can’t be edited.`);
+  const facts = await draftFacts(tx, ctx, t);
+  if (!facts) throw new Refused(`The ETA text for job ${t.job.ref} can’t be checked against its plan any more, so it can’t be edited. Draft the ETA texts again.`);
+  const problem = etaTextProblem(body, facts);
+  if (problem) throw new Refused(`The edited ETA text for job ${t.job.ref} wasn’t saved (${problem}). ${etaEditHint(facts)}`);
   await tx.etaText.update({ where: { id: t.id }, data: { body, editedAt: new Date() } });
   await audit(ctx, 'dispatch.eta_edited', { targetType: 'etaText', targetId: t.id, data: { jobId: t.jobId, bodySha256: bodySha256(body) } }, tx);
   return isoDay(t.plan.date);

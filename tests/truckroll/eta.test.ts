@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Problem } from '@/lib/dispatch/contract';
-import { clock12, dateLabel, etaFacts, etaPrompt, etaRange, etaTemplate, etaTextProblem, ETA_MAX_CHARS, type EtaFacts } from '@/lib/dispatch/eta';
+import { clock12, dateLabel, etaEditHint, etaFacts, etaPrompt, etaRange, etaTemplate, etaTextProblem, ETA_MAX_CHARS, type EtaFacts } from '@/lib/dispatch/eta';
 import { fixtures, goldenPlan } from './helpers';
 
 // Phase 4, the pure part of ETA texts: the range a customer is told (D-52), the template (D-06), the prompt, and the
@@ -107,5 +107,21 @@ describe('etaTextProblem (D-51): a model text is used only if it passes', () => 
   it('"at about" texts need only the one time', () => {
     const one = { ...f, to: 540, toLabel: '9:00 AM' };
     expect(etaTextProblem('Muskogee One will be there at about 9:00 AM.', one)).toBeNull();
+  });
+});
+
+describe('etaEditHint (UX-S5, D-88): what a dispatcher’s edit must keep, said before they type', () => {
+  const f: EtaFacts = { ...facts[0]!, tech: 'Muskogee One', from: 540, to: 600, fromLabel: '9:00 AM', toLabel: '10:00 AM' };
+  it('names both arrival times, the technician and the limits the validator checks', () => {
+    const h = etaEditHint(f);
+    for (const part of ['9:00 AM', '10:00 AM', 'Muskogee One', String(ETA_MAX_CHARS), 'links', 'phone numbers', 'money', 'other times']) expect(h).toContain(part);
+  });
+  it('"at about" texts name the one time', () => {
+    const h = etaEditHint({ ...f, to: 540, toLabel: '9:00 AM' });
+    expect(h).toContain('9:00 AM');
+    expect(h).not.toContain('10:00 AM');
+  });
+  it('a text that follows the hint passes the validator (the hint and the check agree)', () => {
+    expect(etaTextProblem('Muskogee One is coming between 9:00 AM and 10:00 AM today. See you then!', f)).toBeNull();
   });
 });

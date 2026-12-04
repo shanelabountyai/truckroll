@@ -3,6 +3,7 @@ import { inOrg, requireOrg } from '@/core/authz/guards';
 import { withOrg } from '@/core/db/rls';
 import { ActionForm } from '@/core/ui/action-form';
 import { PRIORITIES, SKILLS, type Plan } from '@/lib/dispatch/contract';
+import { etaEditHint, etaFacts } from '@/lib/dispatch/eta';
 import type { PlanMetrics } from '@/lib/dispatch/metrics';
 import { currentPlan } from '@/lib/dispatch/plan-store';
 import { FROZEN, type JobStatus } from '@/lib/dispatch/replan';
@@ -50,13 +51,16 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
     const stops = saved ? await tx.planStop.findMany({ where: { ...inOrg(ctx), planId: saved.id }, select: { id: true, jobId: true } }) : [];
     const texts = saved ? await tx.etaText.findMany({ where: { ...inOrg(ctx), planId: saved.id, status: { in: ['draft', 'sent'] } }, include: { job: { select: { ref: true, customer: true } } }, orderBy: [{ job: { ref: 'asc' } }] }) : [];
     const approvers = new Map((await tx.user.findMany({ where: { id: { in: texts.map((t) => t.approvedById).filter((x): x is string => !!x) } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
-    const etas: EtaRow[] = texts.map((t) => ({ id: t.id, jobRef: t.job.ref, customer: t.job.customer, phone: t.phone, body: t.body, source: t.source, fallbackReason: t.fallbackReason, status: t.status, editedAt: t.editedAt, sentAt: t.sentAt, approvedBy: t.approvedById ? approvers.get(t.approvedById) ?? null : null }));
+    const etas: EtaRow[] = texts.map((t) => ({ id: t.id, jobId: t.jobId, hint: null, jobRef: t.job.ref, customer: t.job.customer, phone: t.phone, body: t.body, source: t.source, fallbackReason: t.fallbackReason, status: t.status, editedAt: t.editedAt, sentAt: t.sentAt, approvedBy: t.approvedById ? approvers.get(t.approvedById) ?? null : null }));
     return { techs, jobs, saved, members, stopIds: new Map(stops.map((x) => [x.jobId, x.id])), etas };
   }, { atomic: false });
 
   const plan = (saved?.plan ?? null) as Plan | null;
   const metrics = (saved?.metrics ?? null) as PlanMetrics | null;
   const techName = new Map(techs.map((t) => [t.id, t.name]));
+  // UX-S5 (D-88): each draft's edit box says what an edit must keep. The drafts are of this plan (saved.id), and the
+  // store runs the same check (etaTextProblem) against the same facts when the edit is saved.
+  const editHints = new Map(plan ? etaFacts({ plan, date, shop: '', jobs: new Map(jobs.map((j) => [j.id, j])), techNames: techName }).map((f) => [f.jobId, etaEditHint(f)]) : []);
   const jobById = new Map(jobs.map((j) => [j.id, j]));
   const jobInfo = new Map<string, StopJob>(jobs.map((j) => [j.id, j]));
   const assignedTo = new Map<string, { techId: string; seq: number }>();
@@ -208,7 +212,7 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
               )}
             </section>
           )}
-          {plan && <EtaPanel slug={ctx.slug} date={date} rows={etas} aiConfigured={!!process.env.ANTHROPIC_API_KEY?.trim()} flash={etaFlash} />}
+          {plan && <EtaPanel slug={ctx.slug} date={date} rows={etas.map((r) => ({ ...r, hint: editHints.get(r.jobId) ?? null }))} aiConfigured={!!process.env.ANTHROPIC_API_KEY?.trim()} flash={etaFlash} />}
           {!plan && <p style={{ ...cardPad, margin: 0, ...help }}>Unplaced jobs and customer ETA texts show here once the day is planned.</p>}
         </aside>
       </div>
