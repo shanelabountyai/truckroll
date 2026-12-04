@@ -12,11 +12,15 @@ import { dayOf, hhmm, isRealDay, nowMinuteIn, todayIn } from '@/lib/dispatch/tim
 import { C, btn, card, cardPad, field, input, td, th } from '@/app/ui/theme';
 import { addJob, addTech, insertEmergency, pinJob, planDay, replanDay, unpinJob } from './actions';
 import { EtaPanel, type EtaRow } from './eta-panel';
-import { PRIORITY_LOOK, PriorityTag, StatusBadge, clock, dayName, plural, wall } from './look';
+import { PRIORITY_LOOK, PriorityTag, StatusBadge, askedDay, clock, dayName, dayTitle, plural, wall } from './look';
 import { DayTimeline, Legend, StopsTable, type StopJob } from './timeline';
 import { Scroll } from '@/app/ui/scroll';
 
-export const metadata = { title: 'Dispatch' };
+// A11Y-7 (D-90): the title names the day shown. requireOrg is the first await (FR-06).
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ org: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireOrg((await params).org);
+  return { title: dayTitle('Dispatch board', askedDay((await searchParams).date)) };
+}
 
 // Why a job is unassigned, for the dispatcher. Jobs are scheduled only inside their window (D-36), never late.
 const REASON_TEXT: Record<string, string> = {

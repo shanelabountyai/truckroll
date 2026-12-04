@@ -205,3 +205,30 @@ test('UX-S6: a job without a phone gets one from its job page, which passes axe 
   await expect(page.getByRole('row', { name: 'Job NOPHONE1' })).toContainText('918-555-0142');
   await expect(page.getByRole('row', { name: 'Job NOPHONE1' }).getByRole('link', { name: 'Edit phone for NOPHONE1' })).toBeVisible();
 });
+
+test('A11Y-7: every Truckroll page has its own title naming the page, the day and the shop', async ({ page }) => {
+  test.skip(TODAY === FIXED || YESTERDAY === FIXED, 'a rolling day is the fixed e2e day');
+  const short = (d: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${d}T00:00:00Z`));
+  const shop = 'Acme Studio · Truckroll';
+  const seen: string[] = [];
+  const titled = async (path: string, title: string | RegExp) => {
+    await page.goto(path);
+    await expect(page).toHaveTitle(title);
+    seen.push(await page.title());
+  };
+  await demoSignIn(page, 'admin@acme.demo.test');
+  await titled('/o/acme', shop);
+  await titled(`/o/acme/dispatch?date=${TODAY}`, `Dispatch board · ${short(TODAY)} · ${shop}`);
+  await titled(`/o/acme/dispatch?date=${YESTERDAY}`, `Dispatch board · ${short(YESTERDAY)} · ${shop}`);
+  await titled(`/o/acme/dispatch/metrics?date=${YESTERDAY}`, `Metrics · ${short(YESTERDAY)} · ${shop}`);
+  const jobHref = (await page.goto(`/o/acme/dispatch?date=${YESTERDAY}`), await page.getByRole('row', { name: /^Job J/ }).first().getByRole('link', { name: /phone for J/ }).getAttribute('href'))!;
+  await titled(jobHref, new RegExp(`^Job J\\d+, customer phone · ${short(YESTERDAY)} · ${shop}$`));
+  await titled('/o/acme/settings/members', `Members · ${shop}`); // a template page keeps its own title; the shop is added
+
+  await demoSignIn(page, 'member@acme.demo.test');
+  await titled(`/o/acme/dispatch/my-day?date=${YESTERDAY}`, `My day · ${short(YESTERDAY)} · ${shop}`);
+  await page.getByRole('list', { name: 'Stops for Muskogee One' }).getByRole('link').first().click();
+  await expect(page).toHaveTitle(new RegExp(`^Stop \\d+, job J\\d+ · ${short(YESTERDAY)} · ${shop}$`));
+  seen.push(await page.title());
+  expect(new Set(seen).size).toBe(seen.length);
+});

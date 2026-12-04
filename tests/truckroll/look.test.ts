@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
-import { PRIORITY_LOOK, STATUS_LOOK, StatusBadge, clock, dayName, minutes, wall } from '@/app/o/[org]/dispatch/look';
+import { PRIORITY_LOOK, STATUS_LOOK, StatusBadge, askedDay, clock, dayName, dayTitle, minutes, wall } from '@/app/o/[org]/dispatch/look';
+import { todayIn } from '@/lib/dispatch/time';
 import { STATUS_LABEL, type JobStatus } from '@/lib/dispatch/replan';
 
 // Design pass (PRD §8 DR-03): every status and priority is word + glyph + colour, and the display helpers format the
@@ -35,5 +36,17 @@ describe('status and priority looks', () => {
   });
   it('every priority has a glyph and a label', () => {
     for (const p of ['emergency', 'standard', 'maintenance']) expect(PRIORITY_LOOK[p]).toMatchObject({ glyph: expect.any(String), label: expect.any(String) });
+  });
+});
+
+// A11Y-7 (D-90): page titles name the page and the day; the org layout adds the shop and "Truckroll".
+describe('page titles', () => {
+  it('dayTitle: what, then the short day name', () => {
+    expect(dayTitle('Dispatch board', '2026-11-16')).toBe('Dispatch board · Mon, Nov 16');
+    expect(dayTitle('Stop 3, job J07', '2026-12-04')).toBe('Stop 3, job J07 · Fri, Dec 4');
+  });
+  it('askedDay: a real ?date= is kept; anything else is today, as the pages themselves choose', () => {
+    expect(askedDay('2026-11-16')).toBe('2026-11-16');
+    for (const bad of [undefined, '', '2026-02-30', 'yesterday', ['2026-11-16']]) expect(askedDay(bad)).toBe(todayIn());
   });
 });

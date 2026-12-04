@@ -8,21 +8,32 @@ import { isDispatcher } from '@/lib/dispatch/roles';
 import { isoDay } from '@/lib/dispatch/time';
 import { C, btn, field, input } from '@/app/ui/theme';
 import { editJobPhone } from '../../actions';
-import { PriorityTag, StatusBadge, clock, dayName } from '../../look';
-
-export const metadata = { title: 'Job' };
+import { PriorityTag, StatusBadge, clock, dayName, dayTitle } from '../../look';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The job a dispatcher may edit: notFound for a technician, a malformed or missing id, and another org's job alike. */
+async function readJob(ctx: Awaited<ReturnType<typeof requireOrg>>, id: string) {
+  if (!isDispatcher(ctx.role) || !UUID.test(id)) notFound();
+  const job = await withOrg(ctx, (tx) => tx.job.findFirst({ where: { ...inOrg(ctx), id } }), { atomic: false });
+  if (!job) notFound();
+  return job;
+}
+
+// A11Y-7 (D-90): the title names the job and its day. requireOrg is the first await (FR-06); readJob 404s exactly as
+// the page does, so the title never names a job the page wouldn't show.
+export async function generateMetadata({ params }: { params: Promise<{ org: string; id: string }> }) {
+  const ctx = await requireOrg((await params).org);
+  const job = await readJob(ctx, (await params).id);
+  return { title: dayTitle(`Job ${job.ref}, customer phone`, isoDay(job.date)) };
+}
 
 // UX-S6 (D-73 leftover, D-89): one job, for the dispatcher, with the one field that can change after the job exists:
 // the customer's phone, so an ETA draft without one can be sent. Same look as the stop page (StopDetail.dc.html).
 // A technician, a missing id and another org's job all get the same 404.
 export default async function JobPage({ params, searchParams }: { params: Promise<{ org: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const ctx = await requireOrg((await params).org);
-  const { id } = await params;
-  if (!isDispatcher(ctx.role) || !UUID.test(id)) notFound();
-  const job = await withOrg(ctx, (tx) => tx.job.findFirst({ where: { ...inOrg(ctx), id } }), { atomic: false });
-  if (!job) notFound();
+  const job = await readJob(ctx, (await params).id);
   const back = (await searchParams).from === 'eta' ? 'eta' : 'jobs';
   const day = isoDay(job.date);
   const boardHref = `/o/${ctx.slug}/dispatch?date=${day}#${back}`;
