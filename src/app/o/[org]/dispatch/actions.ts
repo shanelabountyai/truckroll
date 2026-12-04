@@ -65,6 +65,32 @@ export const addJob = orgAction(
   },
 );
 
+/**
+ * UX-S6 (D-89): add, change or clear a job's customer phone after the job exists, so an ETA draft that "can't be sent
+ * without a phone number" can be sent. The phone is the only field: window, duration, place and skill feed the plan and
+ * stay as they were added. The job's unsent drafts take the new number (a sent text never changes, TR-06 trigger).
+ * The audit row says whether there was and is a number, not the number itself.
+ */
+export const editJobPhone = orgAction(
+  DISPATCH,
+  z.object({ id: ref('job'), customerPhone: phone, back: z.enum(['jobs', 'eta']).optional() }),
+  async (ctx, i) => {
+    const d = await withOrg(ctx, async (tx) => {
+      await lockDispatch(tx, ctx.orgId); // the same lock approveAndSend takes, so a send never reads a half-changed phone
+      const job = await tx.job.findFirst({ where: { ...inOrg(ctx), id: i.id }, select: { id: true, date: true, customerPhone: true } });
+      if (!job) notFound();
+      const next = i.customerPhone || null;
+      if (next !== job.customerPhone) {
+        await tx.job.update({ where: { id: job.id }, data: { customerPhone: next } });
+        const drafts = await tx.etaText.updateMany({ where: { ...inOrg(ctx), jobId: job.id, status: 'draft' }, data: { phone: next } });
+        await audit(ctx, 'dispatch.job_edited', { targetType: 'job', targetId: job.id, data: { field: 'customerPhone', had: !!job.customerPhone, has: !!next, draftsUpdated: drafts.count } }, tx);
+      }
+      return isoDay(job.date);
+    });
+    redirect(`${board(ctx, d)}#${i.back ?? 'jobs'}`);
+  },
+);
+
 export const addTech = orgAction(
   DISPATCH,
   z.object({

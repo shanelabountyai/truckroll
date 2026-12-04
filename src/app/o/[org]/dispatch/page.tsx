@@ -278,7 +278,7 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
                 return (
                   <tr key={j.id} aria-label={`Job ${j.ref}`}>
                     <td style={{ ...td, fontWeight: 700 }}>{stopHref(j.id) ? <a href={stopHref(j.id)!}>{j.ref}</a> : j.ref}</td>
-                    <td style={td}>{j.customer}<br /><span style={{ fontSize: 12, color: C.text3 }}>{j.address}{j.customerPhone ? ` · ${j.customerPhone}` : ''}</span></td>
+                    <td style={td}>{j.customer}<br /><span style={{ fontSize: 12, color: C.text3 }}>{j.address}{j.customerPhone ? ` · ${j.customerPhone}` : ''}</span><br /><a href={`/o/${ctx.slug}/dispatch/jobs/${j.id}`} aria-label={`${j.customerPhone ? 'Edit phone' : 'Add phone'} for ${j.ref}`} style={{ fontSize: 13 }}>{j.customerPhone ? 'Edit phone' : 'Add phone'}</a></td>
                     <td style={td}>{hhmm(j.windowStart)}–{hhmm(j.windowEnd)}</td>
                     <td style={td}>{j.durationMin} min</td>
                     <td style={td}>{j.skill}</td>

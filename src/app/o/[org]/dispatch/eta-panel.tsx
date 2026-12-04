@@ -68,7 +68,10 @@ export function EtaPanel({ slug, date, rows, aiConfigured, flash }: { slug: stri
                       <button type="submit" style={btn.primary} aria-label={`Approve and send ${r.jobRef}`}>Approve and send</button>
                     </ActionForm>
                   ) : (
-                    <span style={{ fontSize: 13, color: C.text2, alignSelf: 'center' }}>Can’t be sent without a phone number.</span>
+                    <span style={{ fontSize: 13, color: C.text2, alignSelf: 'center' }}>
+                      Can’t be sent without a phone number.{' '}
+                      <a href={`/o/${slug}/dispatch/jobs/${r.jobId}?from=eta`} aria-label={`Add a phone number for ${r.jobRef}`} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, fontWeight: 600 }}>Add a phone number</a>
+                    </span>
                   )}
                   <ActionForm action={bind(discardEta)}>
                     <input type="hidden" name="id" value={r.id} />

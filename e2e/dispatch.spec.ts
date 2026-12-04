@@ -213,6 +213,8 @@ test('the dispatcher drafts, edits and approves ETA texts; only approved texts a
   const emergency = panel.getByRole('listitem', { name: 'ETA draft E1040' });
   await expect(emergency).toContainText('no phone number');
   await expect(emergency.getByRole('button', { name: 'Approve and send E1040' })).toHaveCount(0);
+  // UX-S6 (D-89): the draft links to the job page where the phone can be added.
+  await expect(emergency.getByRole('link', { name: 'Add a phone number for E1040' })).toHaveAttribute('href', /\/o\/acme\/dispatch\/jobs\/[0-9a-f-]{36}\?from=eta$/);
 
   // Edit one draft, then approve and send just that one.
   const first = drafts.filter({ hasNot: page.getByText('no phone number') }).first();
