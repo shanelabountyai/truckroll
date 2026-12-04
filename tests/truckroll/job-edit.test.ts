@@ -92,6 +92,13 @@ describe('UX-S6: editJobPhone', () => {
     expect(await edits()).toHaveLength(0);
   });
 
+  it('a call without the phone field is refused, not taken as “clear it”', async () => {
+    const j = await anyJob();
+    expect((await as(w.admin, editJobPhone, { id: j.id })).error).toBeDefined();
+    expect((await db.job.findUniqueOrThrow({ where: { id: j.id } })).customerPhone).toBe(j.customerPhone);
+    expect(await edits()).toHaveLength(0);
+  });
+
   it('a technician can’t edit a job', async () => {
     const j = await anyJob();
     expect(await as(w.tech, editJobPhone, { id: j.id, customerPhone: NEW })).toEqual({ guard: 'Missing permission: org.update' });

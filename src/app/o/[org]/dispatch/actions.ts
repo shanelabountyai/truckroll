@@ -73,7 +73,8 @@ export const addJob = orgAction(
  */
 export const editJobPhone = orgAction(
   DISPATCH,
-  z.object({ id: ref('job'), customerPhone: phone, back: z.enum(['jobs', 'eta']).optional() }),
+  // The field is required here ('' clears it): a call that leaves it out must not clear the phone (review, D-93).
+  z.object({ id: ref('job'), customerPhone: phone.unwrap(), back: z.enum(['jobs', 'eta']).optional() }),
   async (ctx, i) => {
     const d = await withOrg(ctx, async (tx) => {
       await lockDispatch(tx, ctx.orgId); // the same lock approveAndSend takes, so a send never reads a half-changed phone
