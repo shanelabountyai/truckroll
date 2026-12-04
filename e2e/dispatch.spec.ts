@@ -218,7 +218,16 @@ test('the dispatcher drafts, edits and approves ETA texts; only approved texts a
   const first = drafts.filter({ hasNot: page.getByText('no phone number') }).first();
   const ref = ((await first.getAttribute('aria-label')) ?? '').replace('ETA draft ', '');
   await first.locator('summary', { hasText: 'Edit' }).click();
+  const original = (await first.getByLabel(`ETA text for ${ref}`, { exact: true }).textContent())!;
+  // UX-S5 (D-88): an edit runs the D-51 checks. One that drops the arrival time and the technician is refused and
+  // nothing changes; the box says beforehand what to keep.
+  await expect(first).toContainText('An edit that breaks these isn’t saved.');
   await first.getByLabel(`Edit ETA text for ${ref}`).fill(`Hi from Acme! Your technician is on the way for job ${ref}.`);
+  await first.getByRole('button', { name: `Save ETA text for ${ref}` }).click();
+  await expect(first.getByRole('alert')).toContainText(`The edited ETA text for job ${ref} wasn’t saved (missing the arrival time`);
+  await expect(first.getByLabel(`ETA text for ${ref}`, { exact: true })).toHaveText(original);
+  // An edit that keeps the times and the technician is saved.
+  await first.getByLabel(`Edit ETA text for ${ref}`).fill(original.replace('Reply to this message if you need to reschedule.', `Your technician is on the way for job ${ref}.`));
   await first.getByRole('button', { name: `Save ETA text for ${ref}` }).click();
   await expect(panel.getByLabel(`ETA text for ${ref}`, { exact: true })).toContainText(`Your technician is on the way for job ${ref}.`);
   await panel.getByRole('button', { name: `Approve and send ${ref}` }).click();
