@@ -136,6 +136,15 @@ export function etaTextProblem(text: string, f: EtaFacts): string | null {
   return null;
 }
 
+/**
+ * UX-S5 (D-88): what a dispatcher's edit must keep, shown under the edit box. A dispatcher's edit runs the same
+ * etaTextProblem a model's text runs (eta-store.ts editEtaText), so this says the same rules in words.
+ */
+export function etaEditHint(f: EtaFacts): string {
+  const times = f.to === f.from ? f.fromLabel : `${f.fromLabel} and ${f.toLabel}`;
+  return `Keep ${times} written exactly like that and the technician’s name, ${f.tech}. At most ${ETA_MAX_CHARS} characters, one message; no links, phone numbers, emails, money or other times.`;
+}
+
 /** Hex SHA-256 of the body's UTF-8 bytes: what the approval event records and the TR-06 trigger recomputes in SQL. */
 export function bodySha256(body: string): string {
   return createHash('sha256').update(body, 'utf8').digest('hex');

@@ -5,10 +5,16 @@ import { isDispatcher } from '@/lib/dispatch/roles';
 import { readStop } from '@/lib/dispatch/tech-day';
 import { isoDay } from '@/lib/dispatch/time';
 import { C } from '@/app/ui/theme';
-import { PRIORITY_LOOK, clock, dayName, minutes, wall } from '../../look';
+import { PRIORITY_LOOK, clock, dayName, dayTitle, minutes, wall } from '../../look';
 import { StatusBadge, StatusButtons } from '../../status-buttons';
 
-export const metadata = { title: 'Stop' };
+// A11Y-7 (D-90): the title names the stop, its job and its day. requireOrg is the first await (FR-06); readStop 404s
+// another technician's stop exactly as the page does (TR-05), so the title never names a stop the page wouldn't show.
+export async function generateMetadata({ params }: { params: Promise<{ org: string; id: string }> }) {
+  const ctx = await requireOrg((await params).org);
+  const s = await readStop(ctx, (await params).id);
+  return { title: dayTitle(`Stop ${s.seq}, job ${s.job.ref}`, isoDay(s.plan.date)) };
+}
 
 // One stop, phone-width, with its status buttons (Phase 3), drawn from docs/design/StopDetail.dc.html (gap design,
 // D-63). Another technician's stop 404s exactly like a missing one (TR-05). Status buttons show only on a stop of the

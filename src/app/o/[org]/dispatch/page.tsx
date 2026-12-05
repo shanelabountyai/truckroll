@@ -3,6 +3,7 @@ import { inOrg, requireOrg } from '@/core/authz/guards';
 import { withOrg } from '@/core/db/rls';
 import { ActionForm } from '@/core/ui/action-form';
 import { PRIORITIES, SKILLS, type Plan } from '@/lib/dispatch/contract';
+import { etaEditHint, etaFacts } from '@/lib/dispatch/eta';
 import type { PlanMetrics } from '@/lib/dispatch/metrics';
 import { currentPlan } from '@/lib/dispatch/plan-store';
 import { FROZEN, type JobStatus } from '@/lib/dispatch/replan';
@@ -11,11 +12,15 @@ import { dayOf, hhmm, isRealDay, nowMinuteIn, todayIn } from '@/lib/dispatch/tim
 import { C, btn, card, cardPad, field, input, td, th } from '@/app/ui/theme';
 import { addJob, addTech, insertEmergency, pinJob, planDay, replanDay, unpinJob } from './actions';
 import { EtaPanel, type EtaRow } from './eta-panel';
-import { PRIORITY_LOOK, PriorityTag, StatusBadge, clock, dayName, plural, wall } from './look';
+import { PRIORITY_LOOK, PriorityTag, StatusBadge, askedDay, clock, dayName, dayTitle, plural, wall } from './look';
 import { DayTimeline, Legend, StopsTable, type StopJob } from './timeline';
 import { Scroll } from '@/app/ui/scroll';
 
-export const metadata = { title: 'Dispatch' };
+// A11Y-7 (D-90): the title names the day shown. requireOrg is the first await (FR-06).
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ org: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireOrg((await params).org);
+  return { title: dayTitle('Dispatch board', askedDay((await searchParams).date)) };
+}
 
 // Why a job is unassigned, for the dispatcher. Jobs are scheduled only inside their window (D-36), never late.
 const REASON_TEXT: Record<string, string> = {
@@ -50,13 +55,16 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
     const stops = saved ? await tx.planStop.findMany({ where: { ...inOrg(ctx), planId: saved.id }, select: { id: true, jobId: true } }) : [];
     const texts = saved ? await tx.etaText.findMany({ where: { ...inOrg(ctx), planId: saved.id, status: { in: ['draft', 'sent'] } }, include: { job: { select: { ref: true, customer: true } } }, orderBy: [{ job: { ref: 'asc' } }] }) : [];
     const approvers = new Map((await tx.user.findMany({ where: { id: { in: texts.map((t) => t.approvedById).filter((x): x is string => !!x) } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
-    const etas: EtaRow[] = texts.map((t) => ({ id: t.id, jobRef: t.job.ref, customer: t.job.customer, phone: t.phone, body: t.body, source: t.source, fallbackReason: t.fallbackReason, status: t.status, editedAt: t.editedAt, sentAt: t.sentAt, approvedBy: t.approvedById ? approvers.get(t.approvedById) ?? null : null }));
+    const etas: EtaRow[] = texts.map((t) => ({ id: t.id, jobId: t.jobId, hint: null, jobRef: t.job.ref, customer: t.job.customer, phone: t.phone, body: t.body, source: t.source, fallbackReason: t.fallbackReason, status: t.status, editedAt: t.editedAt, sentAt: t.sentAt, approvedBy: t.approvedById ? approvers.get(t.approvedById) ?? null : null }));
     return { techs, jobs, saved, members, stopIds: new Map(stops.map((x) => [x.jobId, x.id])), etas };
   }, { atomic: false });
 
   const plan = (saved?.plan ?? null) as Plan | null;
   const metrics = (saved?.metrics ?? null) as PlanMetrics | null;
   const techName = new Map(techs.map((t) => [t.id, t.name]));
+  // UX-S5 (D-88): each draft's edit box says what an edit must keep. The drafts are of this plan (saved.id), and the
+  // store runs the same check (etaTextProblem) against the same facts when the edit is saved.
+  const editHints = new Map(plan ? etaFacts({ plan, date, shop: '', jobs: new Map(jobs.map((j) => [j.id, j])), techNames: techName }).map((f) => [f.jobId, etaEditHint(f)]) : []);
   const jobById = new Map(jobs.map((j) => [j.id, j]));
   const jobInfo = new Map<string, StopJob>(jobs.map((j) => [j.id, j]));
   const assignedTo = new Map<string, { techId: string; seq: number }>();
@@ -208,7 +216,7 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
               )}
             </section>
           )}
-          {plan && <EtaPanel slug={ctx.slug} date={date} rows={etas} aiConfigured={!!process.env.ANTHROPIC_API_KEY?.trim()} flash={etaFlash} />}
+          {plan && <EtaPanel slug={ctx.slug} date={date} rows={etas.map((r) => ({ ...r, hint: editHints.get(r.jobId) ?? null }))} aiConfigured={!!process.env.ANTHROPIC_API_KEY?.trim()} flash={etaFlash} />}
           {!plan && <p style={{ ...cardPad, margin: 0, ...help }}>Unplaced jobs and customer ETA texts show here once the day is planned.</p>}
         </aside>
       </div>
@@ -274,7 +282,7 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
                 return (
                   <tr key={j.id} aria-label={`Job ${j.ref}`}>
                     <td style={{ ...td, fontWeight: 700 }}>{stopHref(j.id) ? <a href={stopHref(j.id)!}>{j.ref}</a> : j.ref}</td>
-                    <td style={td}>{j.customer}<br /><span style={{ fontSize: 12, color: C.text3 }}>{j.address}{j.customerPhone ? ` · ${j.customerPhone}` : ''}</span></td>
+                    <td style={td}>{j.customer}<br /><span style={{ fontSize: 12, color: C.text3 }}>{j.address}{j.customerPhone ? ` · ${j.customerPhone}` : ''}</span><br /><a href={`/o/${ctx.slug}/dispatch/jobs/${j.id}`} aria-label={`${j.customerPhone ? 'Edit phone' : 'Add phone'} for ${j.ref}`} style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>{j.customerPhone ? 'Edit phone' : 'Add phone'}</a></td>
                     <td style={td}>{hhmm(j.windowStart)}–{hhmm(j.windowEnd)}</td>
                     <td style={td}>{j.durationMin} min</td>
                     <td style={td}>{j.skill}</td>
