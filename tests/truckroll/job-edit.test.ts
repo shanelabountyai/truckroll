@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { approveEtas, draftEtas, editJobPhone } from '@/app/o/[org]/dispatch/actions';
+import { ETA_MODEL, type EtaModel } from '@/lib/dispatch/eta-llm';
+import { draftEtaTexts } from '@/lib/dispatch/eta-store';
+import { actAs } from '../helpers/org';
 import { AuthzError } from '@/core/authz/guards';
 import { dbSystem as db } from '@/core/db/system';
 import { Refused } from '@/core/errors';
@@ -114,5 +117,27 @@ describe('UX-S6: editJobPhone', () => {
     expect(await as(w.admin, editJobPhone, { id: '00000000-0000-4000-8000-0000000000ff', customerPhone: NEW })).toEqual({ notFound: true });
     expect((await db.job.findUniqueOrThrow({ where: { id: theirs.id } })).customerPhone).toBe(theirs.customerPhone);
     expect(await db.auditEvent.count({ where: { action: 'dispatch.job_edited' } })).toBe(0);
+  });
+
+  it('a phone saved while a draft run is calling the model ends up on that job’s new draft (review, D-94)', async () => {
+    // Drafting reads the jobs, calls the model outside any transaction, then writes under the dispatch lock. A phone
+    // saved in between must not be overwritten by the number read before the model calls.
+    const j = await anyJob();
+    await db.aiBudget.create({ data: { orgId: w.orgId, monthlyCapMicros: 25_000_000n } });
+    await signInAs(w.admin, { mfa: true });
+    let edited = false;
+    const model: EtaModel = async ({ user }) => {
+      if (!edited) {
+        edited = true;
+        await editJobPhone(w.slug, { id: j.id, customerPhone: NEW }).catch((e) => { if (!(e instanceof NavSignal)) throw e; });
+      }
+      const f = JSON.parse(user) as { technician: string; arrivalFrom: string; arrivalTo?: string };
+      return { text: `${f.technician} will arrive ${f.arrivalTo ? `between ${f.arrivalFrom} and ${f.arrivalTo}` : `at about ${f.arrivalFrom}`}.`, usage: { provider: 'anthropic', model: ETA_MODEL, inputTokens: 100, outputTokens: 30 } };
+    };
+    const ctx = await actAs(w.admin, w.slug);
+    await draftEtaTexts(ctx, w.seeded.date, model);
+    expect(edited).toBe(true);
+    expect((await db.job.findUniqueOrThrow({ where: { id: j.id } })).customerPhone).toBe(NEW);
+    expect((await db.etaText.findFirstOrThrow({ where: { orgId: w.orgId, jobId: j.id, status: 'draft' } })).phone).toBe(NEW);
   });
 });

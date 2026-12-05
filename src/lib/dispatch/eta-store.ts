@@ -37,9 +37,9 @@ export async function draftEtaTexts(ctx: OrgCtx, date: string, model: EtaModel |
         tx.etaText.findMany({ where: { ...inOrg(ctx), planId: plan.id, status: 'sent' }, select: { jobId: true } }),
       ]);
       const done = new Set(sent.map((s) => s.jobId));
-      const jobMap = new Map<string, EtaJob & { phone: string | null }>(jobs.filter((j) => !done.has(j.id)).map((j) => [j.id, { ...j, phone: j.customerPhone }]));
+      const jobMap = new Map<string, EtaJob>(jobs.filter((j) => !done.has(j.id)).map((j) => [j.id, j]));
       const facts = etaFacts({ plan: parsed.data, date, shop: org.name, jobs: jobMap, techNames: new Map(techs.map((t) => [t.id, t.name])) });
-      return { planId: plan.id, facts, phones: new Map([...jobMap].map(([id, j]) => [id, j.phone])), skipped: done.size };
+      return { planId: plan.id, facts, skipped: done.size };
     },
     { atomic: false },
   );
@@ -53,10 +53,13 @@ export async function draftEtaTexts(ctx: OrgCtx, date: string, model: EtaModel |
     const plan = await currentPlan(tx, ctx.orgId, date);
     if (plan?.id !== read.planId) throw new Refused('The plan changed while drafting. Nothing was saved; draft the ETA texts again.');
     const sentNow = new Set((await tx.etaText.findMany({ where: { ...inOrg(ctx), planId: plan.id, status: 'sent' }, select: { jobId: true } })).map((s) => s.jobId));
+    // The phones are read again under the lock: editJobPhone (D-89) may have changed one while the model was called,
+    // and the number read before the calls would overwrite it (review finding, D-94).
+    const phones = new Map((await tx.job.findMany({ where: { ...inOrg(ctx), id: { in: drafts.map((d) => d.f.jobId) } }, select: { id: true, customerPhone: true } })).map((j) => [j.id, j.customerPhone]));
     let drafted = 0;
     for (const d of drafts) {
       if (sentNow.has(d.f.jobId)) continue;
-      const data = { phone: read.phones.get(d.f.jobId) ?? null, body: d.body, source: d.source, fallbackReason: d.fallbackReason, status: 'draft' as const, createdById: ctx.userId, createdAt: new Date(), editedAt: null };
+      const data = { phone: phones.get(d.f.jobId) ?? null, body: d.body, source: d.source, fallbackReason: d.fallbackReason, status: 'draft' as const, createdById: ctx.userId, createdAt: new Date(), editedAt: null };
       await tx.etaText.upsert({ where: { planId_jobId: { planId: plan.id, jobId: d.f.jobId } }, create: { ...inOrg(ctx), planId: plan.id, jobId: d.f.jobId, ...data }, update: data });
       drafted++;
     }
