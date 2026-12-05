@@ -1,5 +1,13 @@
 # NEXT
 
+## ▶ 2026-12-05: PR #14 pre-merge review (branch `design/leftovers`, draft, **not deployed**, Shane merges)
+Shane chose an independent pre-merge review in chat at about 11:45 AM CT. Judgment calls: D-95, D-96. Docs only: no code changed.
+- **Review of `db8ac25`:** a fresh agent: **0 must-fix**, 6 should-fix (doc figures, missing tests), 3 notes (D-96).
+- **Corrected in D-96:** the PR body's "9 titles" is 8, "8 tests" in `job-edit.test.ts` is 9, D-94's "three" `requireOrg` calls per page view is four.
+- **Listed, not built:** link 44 px assertions; dark-OS axe on the job page; job page 404/title tests; 320 vs 480 edit limit; `draftFacts`-null test.
+- **You:** merge PR #14 or not; then DEPLOY.md steps 2, 5–6 before Monday (the Vercel app's one production build failed with
+  `DATABASE_URL`, `AUTH_SECRET`, `APP_URL` unset, and it was built from `design/leftovers`: check the production branch is `main`).
+
 ## ▶ 2026-12-04: Truckroll D-73 design leftovers (branch `design/leftovers`, draft PR #14, **not deployed**, Shane merges)
 Shane chose this overnight run in chat on 2026-12-03. Judgment calls: D-88 to D-93. **No deploy-path file changed**
 (`git diff --stat main -- docs/DEPLOY.md vercel.json solver/ scripts/ src/proxy.ts src/lib/demo-access.ts src/app/demo-reset.ts
