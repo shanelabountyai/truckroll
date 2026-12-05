@@ -127,11 +127,14 @@ describe('TR-06: the approve action', () => {
   it('an edited draft is sent as edited, and the approval records the edited text', async () => {
     await as(w.admin, draftEtas, { date: w.seeded.date });
     const t = (await drafts())[0]!;
-    expect((await as(w.admin, editEta, { id: t.id, body: 'Edited by the dispatcher.' })).redirected).toBeDefined();
+    // The edit keeps the times and the technician: since UX-S5 (D-88) an edit passes the D-51 checks or isn't saved.
+    const edited = t.body.replace('Reply to this message if you need to reschedule.', 'Edited by the dispatcher.');
+    expect(edited).not.toBe(t.body);
+    expect((await as(w.admin, editEta, { id: t.id, body: edited })).redirected).toBeDefined();
     await as(w.admin, approveEtas, { ids: [t.id] });
     const [m] = await captured();
-    expect(m!.body).toBe('Edited by the dispatcher.');
-    expect((await approvals())[0]!.data).toMatchObject({ bodySha256: bodySha256('Edited by the dispatcher.') });
+    expect(m!.body).toBe(edited);
+    expect((await approvals())[0]!.data).toMatchObject({ bodySha256: bodySha256(edited) });
     await sweep();
   });
 });

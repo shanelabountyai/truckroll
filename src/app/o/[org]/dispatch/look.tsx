@@ -1,5 +1,6 @@
 import type { JobStatus } from '@/lib/dispatch/replan';
 import { STATUS_LABEL } from '@/lib/dispatch/replan';
+import { isRealDay, todayIn } from '@/lib/dispatch/time';
 import { C } from '@/app/ui/theme';
 
 // Display helpers for the design pass (docs/design/*.dc.html). Every status and priority is shown as word → glyph →
@@ -65,3 +66,12 @@ export function minutes(n: number): string {
 }
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The day a page shows: `?date=` when it is a real day, else today in the shop's zone (the pages' own rule). */
+export const askedDay = (v: unknown): string => (typeof v === 'string' && isRealDay(v) ? v : todayIn());
+
+/**
+ * A11Y-7 (D-90): a page's own title part, "<what> · Fri, Dec 4". The org layout's title template adds
+ * " · <shop> · Truckroll", so every tab and history entry says which page, which day and which shop.
+ */
+export const dayTitle = (what: string, date: string): string => `${what} · ${dayName(date, true)}`;

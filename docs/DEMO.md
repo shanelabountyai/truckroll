@@ -68,7 +68,8 @@ every draft uses the fixed template (D-06, D-50).
    route. Verified by the same test (TR-03).
 10. **The phone after the re-plan.** The technician's My day shows the new route. Verified by `e2e/dispatch.spec.ts` ›
     "the technician's phone shows the re-planned day".
-11. **Customer ETA texts.** **Draft ETA texts**, edit one, **Approve and send** it, then **Approve and send all**. The
+11. **Customer ETA texts.** **Draft ETA texts**, edit one (keep the arrival time(s) and the technician's name, e.g. change only
+    the last sentence: an edit that drops them is refused and the box resets, D-88 and UX-M4), **Approve and send** it, then **Approve and send all**. The
     emergency has no phone, so its draft can't be sent. Verified by `e2e/dispatch.spec.ts` › "the dispatcher drafts,
     edits and approves ETA texts; only approved texts are sent (TR-06)" (template path: CI has no API key).
 12. **A Claude-written ETA text.** With `ANTHROPIC_API_KEY` set, drafts come from Claude through `withBudget` and are

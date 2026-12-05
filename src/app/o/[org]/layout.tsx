@@ -1,9 +1,18 @@
+import type { Metadata } from 'next';
 import { can } from '@/core/authz/permissions';
 import { requireOrg } from '@/core/authz/guards';
 import { db } from '@/core/db';
 import { isDispatcher } from '@/lib/dispatch/roles';
 import { C } from '@/app/ui/theme';
 import { NavLink } from './nav-link';
+
+// A11Y-7 (D-90): every org page's title ends " · <shop> · Truckroll"; a page with no title of its own (the shop home)
+// gets "<shop> · Truckroll". requireOrg stays the first await (FR-06), so a non-member's tab never shows a shop name.
+export async function generateMetadata({ params }: { params: Promise<{ org: string }> }): Promise<Metadata> {
+  const ctx = await requireOrg((await params).org);
+  const org = await db.org.findUniqueOrThrow({ where: { id: ctx.orgId }, select: { name: true } });
+  return { title: { template: `%s · ${org.name} · Truckroll`, default: `${org.name} · Truckroll` } };
+}
 
 // Navigation only. Layouts do not re-run on every navigation, so each page calls requireOrg itself.
 // The shop header from docs/design/Main.dc.html (D-60, D-62): the org's own name, never the mockup's shop name. One

@@ -7,10 +7,14 @@ import { STATUS_LABEL, type JobStatus } from '@/lib/dispatch/replan';
 import { isDispatcher } from '@/lib/dispatch/roles';
 import { dayOf, hhmm, isRealDay, localMinuteOn, todayIn } from '@/lib/dispatch/time';
 import { C, btn, card, field, input, td, th } from '@/app/ui/theme';
-import { dayName, wall } from '../look';
+import { askedDay, dayName, dayTitle, wall } from '../look';
 import { Scroll } from '@/app/ui/scroll';
 
-export const metadata = { title: 'Dispatch metrics' };
+// A11Y-7 (D-90): the title names the day shown. requireOrg is the first await (FR-06).
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ org: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireOrg((await params).org);
+  return { title: dayTitle('Metrics', askedDay((await searchParams).date)) };
+}
 
 const signed = (n: number | null) => (n === null ? '—' : `${n > 0 ? '+' : ''}${n} min`);
 const pct = (n: number | null) => (n === null ? '—' : `${n}%`);

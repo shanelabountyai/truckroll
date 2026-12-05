@@ -3,7 +3,7 @@ import { inOrg, type OrgCtx } from '@/core/authz/guards';
 import { withOrg, type Tx } from '@/core/db/rls';
 import { Refused } from '@/core/errors';
 import { Plan as PlanSchema } from './contract';
-import { bodySha256, etaFacts, type EtaFacts, type EtaJob } from './eta';
+import { bodySha256, etaEditHint, etaFacts, etaTextProblem, type EtaFacts, type EtaJob } from './eta';
 import { draftEta, type EtaModel } from './eta-llm';
 import { currentPlan, lockDispatch } from './plan-store';
 import { isDispatcher } from './roles';
@@ -37,9 +37,9 @@ export async function draftEtaTexts(ctx: OrgCtx, date: string, model: EtaModel |
         tx.etaText.findMany({ where: { ...inOrg(ctx), planId: plan.id, status: 'sent' }, select: { jobId: true } }),
       ]);
       const done = new Set(sent.map((s) => s.jobId));
-      const jobMap = new Map<string, EtaJob & { phone: string | null }>(jobs.filter((j) => !done.has(j.id)).map((j) => [j.id, { ...j, phone: j.customerPhone }]));
+      const jobMap = new Map<string, EtaJob>(jobs.filter((j) => !done.has(j.id)).map((j) => [j.id, j]));
       const facts = etaFacts({ plan: parsed.data, date, shop: org.name, jobs: jobMap, techNames: new Map(techs.map((t) => [t.id, t.name])) });
-      return { planId: plan.id, facts, phones: new Map([...jobMap].map(([id, j]) => [id, j.phone])), skipped: done.size };
+      return { planId: plan.id, facts, skipped: done.size };
     },
     { atomic: false },
   );
@@ -53,10 +53,13 @@ export async function draftEtaTexts(ctx: OrgCtx, date: string, model: EtaModel |
     const plan = await currentPlan(tx, ctx.orgId, date);
     if (plan?.id !== read.planId) throw new Refused('The plan changed while drafting. Nothing was saved; draft the ETA texts again.');
     const sentNow = new Set((await tx.etaText.findMany({ where: { ...inOrg(ctx), planId: plan.id, status: 'sent' }, select: { jobId: true } })).map((s) => s.jobId));
+    // The phones are read again under the lock: editJobPhone (D-89) may have changed one while the model was called,
+    // and the number read before the calls would overwrite it (review finding, D-94).
+    const phones = new Map((await tx.job.findMany({ where: { ...inOrg(ctx), id: { in: drafts.map((d) => d.f.jobId) } }, select: { id: true, customerPhone: true } })).map((j) => [j.id, j.customerPhone]));
     let drafted = 0;
     for (const d of drafts) {
       if (sentNow.has(d.f.jobId)) continue;
-      const data = { phone: read.phones.get(d.f.jobId) ?? null, body: d.body, source: d.source, fallbackReason: d.fallbackReason, status: 'draft' as const, createdById: ctx.userId, createdAt: new Date(), editedAt: null };
+      const data = { phone: phones.get(d.f.jobId) ?? null, body: d.body, source: d.source, fallbackReason: d.fallbackReason, status: 'draft' as const, createdById: ctx.userId, createdAt: new Date(), editedAt: null };
       await tx.etaText.upsert({ where: { planId_jobId: { planId: plan.id, jobId: d.f.jobId } }, create: { ...inOrg(ctx), planId: plan.id, jobId: d.f.jobId, ...data }, update: data });
       drafted++;
     }
@@ -72,11 +75,36 @@ async function findDraft(tx: Tx, ctx: OrgCtx, id: string) {
   return t;
 }
 
-/** A dispatcher's edit of a draft. The body changes, so any approval of the old body no longer matches (TR-06). */
+/**
+ * The facts one draft was written from: its own plan (not the day's current one), its job and that job's technician on
+ * that plan. Null when the plan can't be read or no longer routes the job (then the edit can't be checked).
+ */
+export async function draftFacts(tx: Tx, ctx: OrgCtx, t: { planId: string; jobId: string }): Promise<EtaFacts | null> {
+  const [plan, job, org, techs] = await Promise.all([
+    tx.dispatchPlan.findFirst({ where: { ...inOrg(ctx), id: t.planId }, select: { plan: true, date: true } }),
+    tx.job.findFirst({ where: { ...inOrg(ctx), id: t.jobId } }),
+    tx.org.findUniqueOrThrow({ where: { id: ctx.orgId }, select: { name: true } }),
+    tx.technician.findMany({ where: inOrg(ctx), select: { id: true, name: true } }),
+  ]);
+  const parsed = plan ? PlanSchema.safeParse(plan.plan) : null;
+  if (!plan || !job || !parsed?.success) return null;
+  const facts = etaFacts({ plan: parsed.data, date: isoDay(plan.date), shop: org.name, jobs: new Map([[job.id, job]]), techNames: new Map(techs.map((x) => [x.id, x.name])) });
+  return facts[0] ?? null;
+}
+
+/**
+ * A dispatcher's edit of a draft. The body changes, so any approval of the old body no longer matches (TR-06).
+ * UX-S5 (D-88): the edited text must pass the same D-51 checks (etaTextProblem) a model's text passes before it can be
+ * a draft, against the facts the draft was written from. A refused edit changes nothing.
+ */
 export async function editEtaText(tx: Tx, ctx: OrgCtx, id: string, body: string): Promise<string> {
   const t = await findDraft(tx, ctx, id);
   if (!t) return 'notFound';
   if (t.status !== 'draft') throw new Refused(`The ETA text for job ${t.job.ref} was already ${t.status}; it can’t be edited.`);
+  const facts = await draftFacts(tx, ctx, t);
+  if (!facts) throw new Refused(`The ETA text for job ${t.job.ref} can’t be checked against its plan any more, so it can’t be edited. Draft the ETA texts again.`);
+  const problem = etaTextProblem(body, facts);
+  if (problem) throw new Refused(`The edited ETA text for job ${t.job.ref} wasn’t saved (${problem}). ${etaEditHint(facts)}`);
   await tx.etaText.update({ where: { id: t.id }, data: { body, editedAt: new Date() } });
   await audit(ctx, 'dispatch.eta_edited', { targetType: 'etaText', targetId: t.id, data: { jobId: t.jobId, bodySha256: bodySha256(body) } }, tx);
   return isoDay(t.plan.date);

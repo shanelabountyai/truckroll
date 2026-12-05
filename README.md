@@ -61,7 +61,8 @@ move between days.
    address with latitude `35.765` and longitude `-95.345`, skill `repair`, and press **Add emergency and re-plan**.
    Started work and pins stay exactly where they were, and the emergency goes on a route. If the only room for it is
    taken by a pin, the pin wins and the board tells you.
-6. **Customer ETA texts.** In **Customer ETA texts**, press **Draft ETA texts**. Read the drafts, edit one, and press
+6. **Customer ETA texts.** In **Customer ETA texts**, press **Draft ETA texts**. Read the drafts, edit one (keep the arrival time(s)
+   and the technician's name, e.g. change only the last sentence; an edit that drops them isn't saved, D-88), and press
    **Approve and send** on it, then **Approve and send all**. Nothing is sent until you approve it. Each approval is
    written to the audit log (**Audit log** in the org menu, action `dispatch.eta`), and the database refuses to mark a text sent
    without that approval (TR-06). The sent texts are in the captured-message store, not on anyone's phone.

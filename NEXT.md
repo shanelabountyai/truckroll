@@ -1,5 +1,35 @@
 # NEXT
 
+## ▶ 2026-12-04: Truckroll D-73 design leftovers (branch `design/leftovers`, draft PR #14, **not deployed**, Shane merges)
+Shane chose this overnight run in chat on 2026-12-03. Judgment calls: D-88 to D-93. **No deploy-path file changed**
+(`git diff --stat main -- docs/DEPLOY.md vercel.json solver/ scripts/ src/proxy.ts src/lib/demo-access.ts src/app/demo-reset.ts
+src/app/cron-jobs.ts src/app/api src/lib/dispatch/demo-seed.ts fixtures .env.example src/core src/modules prisma
+tests/invariants FOUNDATION_PATCHES.md` prints nothing).
+- **Built:** UX-S5 (D-88) a dispatcher's ETA edit runs the D-51 checks in `editEtaText`, against the draft's own plan;
+  the edit box shows the rules first. UX-S6 (D-89) new page `/o/[org]/dispatch/jobs/[id]` + action `editJobPhone`:
+  phone only, dispatchers only, unsent drafts take the new number, audited without the number; linked from the jobs
+  table and from a draft with no phone. A11Y-7 (D-90) `generateMetadata` titles ("Dispatch board · Fri, Dec 4 · Acme
+  Studio · Truckroll"), `requireOrg` first in each.
+- **Proposals (nothing built):** `docs/truckroll/D73-PROPOSALS.md` (D-91). UX-M2: refuse a re-plan while stops due before
+  it are unmarked, with "re-plan anyway". UX-S9: past days read-only except statuses. UX-S11: dispatcher-only Reopen first.
+  DF-1: seed the states into Globex's today, after the live gate. Template-owned items listed with their upstream change.
+- **Review:** a fresh agent reviewed the diff: 0 must-fix, 3 should-fix (2 fixed: the phone field is required; 44 px
+  link; 1 listed: `sendApprovedEta` doesn't match the approval's phone), 3 notes (D-93).
+- **Gate here (cloud sandbox), exit codes, main `ccf3996` → branch:** `npm ci` 0 (D-12 engine stub, env only); lint 0
+  (0 errors, 1 old warning) both; typecheck 0 both; `foundation:drift` vs `v1.7.0` **not run** (tag not in repo, template
+  repo outside scope; `--base main` 0, D-92); migrations 27/27 by the stand-in to Postgres 16.15; `npx vitest run`
+  (solver :7801, `TRUCKROLL_REQUIRE_SOLVER=1`) 0: 67 files / 767 passed / 25 skipped → 69 / 792 / 25; `npx playwright test`
+  (1 worker) 0: 25 → 27 passed; solver `pytest -q` 0, 145 passed; solver vitest subset 0, 7 files / 152 passed; `npm run
+  build` 0 (CI placeholder env, lists Proxy). CI on the PR is the gate for Postgres 17 and the real Prisma CLI.
+- **Not verified:** Postgres 17 / real `migrate deploy` (CI); drift against `v1.7.0` (CI's `modules-removed` job);
+  screen readers; a real phone; the ETA edit with a live model (the e2e assumes the template sentence, D-93).
+- **2026-12-05, after Shane's review on the PR ("merge after the live gate"):** the three should-fix items done (D-94):
+  phones re-read under the lock when drafting (a race the PR opened, test added), README step 6 / DEMO.md stop 11 say
+  what an edit keeps, D-90's cost corrected.
+- **You:** (1) review PR #14 and merge it after the live gate (or before; your call: it changes no deploy file, but it is
+  new code on `main`); (2) answer the four proposals in `docs/truckroll/D73-PROPOSALS.md`; (3) decide D-93's open item
+  (match the approval's phone in `sendApprovedEta`); (4) the template items go in the next saas-foundation release.
+
 ## ▶ 2026-12-02: Truckroll deploy prep for the live gate (branch `deploy/prep-2026-12-02`, one draft PR, **not deployed**)
 Shane chose deploy prep in chat on 2026-12-02 ahead of his live gate (Mon 2026-12-07). This run prepared code, config and
 docs; it created no project, database, domain or variable and deployed nothing. Judgment calls: D-81 to D-86.

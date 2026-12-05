@@ -4,10 +4,14 @@ import { ACTIVE, STATUS_LABEL, type JobStatus } from '@/lib/dispatch/replan';
 import { myDay } from '@/lib/dispatch/tech-day';
 import { isRealDay, todayIn } from '@/lib/dispatch/time';
 import { C, btn, input } from '@/app/ui/theme';
-import { STATUS_LOOK, clock, dayName, minutes, plural, wall } from '../look';
+import { STATUS_LOOK, askedDay, clock, dayName, dayTitle, minutes, plural, wall } from '../look';
 import { StatusBadge, StatusButtons } from '../status-buttons';
 
-export const metadata = { title: 'My day' };
+// A11Y-7 (D-90): the title names the day shown. requireOrg is the first await (FR-06).
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ org: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireOrg((await params).org);
+  return { title: dayTitle('My day', askedDay((await searchParams).date)) };
+}
 
 // A technician's own day on a phone (PRD §7 Phase 3; TR-05: their stops only), drawn from docs/design/MyDay.dc.html.
 // One list in route order (D-67): the current stop (en route / on site, else the next one not started) is the big
