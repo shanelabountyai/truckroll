@@ -23,6 +23,9 @@ tests/invariants FOUNDATION_PATCHES.md` prints nothing).
   build` 0 (CI placeholder env, lists Proxy). CI on the PR is the gate for Postgres 17 and the real Prisma CLI.
 - **Not verified:** Postgres 17 / real `migrate deploy` (CI); drift against `v1.7.0` (CI's `modules-removed` job);
   screen readers; a real phone; the ETA edit with a live model (the e2e assumes the template sentence, D-93).
+- **2026-12-05, after Shane's review on the PR ("merge after the live gate"):** the three should-fix items done (D-94):
+  phones re-read under the lock when drafting (a race the PR opened, test added), README step 6 / DEMO.md stop 11 say
+  what an edit keeps, D-90's cost corrected.
 - **You:** (1) review PR #14 and merge it after the live gate (or before; your call: it changes no deploy file, but it is
   new code on `main`); (2) answer the four proposals in `docs/truckroll/D73-PROPOSALS.md`; (3) decide D-93's open item
   (match the approval's phone in `sendApprovedEta`); (4) the template items go in the next saas-foundation release.
