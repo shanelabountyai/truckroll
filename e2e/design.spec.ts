@@ -232,3 +232,58 @@ test('A11Y-7: every Truckroll page has its own title naming the page, the day an
   seen.push(await page.title());
   expect(new Set(seen).size).toBe(seen.length);
 });
+
+test('job page: 44 px phone links, axe in light and dark, and the same 404 for a technician, another org’s job and a bad id', async ({ page }) => {
+  test.skip(TODAY === FIXED, 'today is the fixed e2e day');
+  const tall = async (where: string, loc: ReturnType<Page['getByRole']>) => expect(Math.round((await loc.boundingBox())!.height), where).toBeGreaterThanOrEqual(44);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await demoSignIn(page, 'admin@acme.demo.test');
+  await page.goto(`/o/acme/dispatch?date=${TODAY}`);
+  const plan = page.getByRole('button', { name: 'Plan the day', exact: true });
+  if (await plan.isVisible()) {
+    await plan.click();
+    await expect(page.getByRole('status').first()).toContainText('Plan saved', { timeout: 30_000 });
+  }
+
+  // Clear one job's phone on its job page (an empty phone clears it, D-89), then draft: its draft links back there.
+  const edit = page.getByRole('row', { name: /^Job J/ }).getByRole('link', { name: /^Edit phone for J/ }).first();
+  const ref = (await edit.getAttribute('aria-label'))!.replace('Edit phone for ', '');
+  await edit.click();
+  const jobUrl = page.url().replace(/[?#].*$/, '');
+  await page.getByLabel('Phone', { exact: true }).fill('');
+  await page.getByRole('button', { name: 'Save phone' }).click();
+  await expect(page).toHaveURL(/#jobs$/);
+  await tall('jobs table: Add phone link', page.getByRole('row', { name: `Job ${ref}` }).getByRole('link', { name: `Add phone for ${ref}` }));
+  const panel = page.getByRole('region', { name: 'ETA texts' });
+  await panel.getByRole('button', { name: /^Draft ETA texts/ }).click();
+  await expect(panel.getByRole('status')).toContainText('ready for review', { timeout: 30_000 });
+  const draftLink = panel.getByRole('listitem', { name: `ETA draft ${ref}` }).getByRole('link', { name: `Add a phone number for ${ref}` });
+  await tall('ETA draft: Add a phone number link', draftLink);
+  // The edit box stops at the length the D-51 check allows.
+  const box = panel.locator('textarea[name="body"]').first(); // inside the closed Edit disclosure
+  await expect(box).toHaveAttribute('maxlength', '320');
+
+  await draftLink.click();
+  await expect(page.getByRole('heading', { name: new RegExp(`^Job ${ref}`) })).toBeVisible();
+  await tall('job page: Back to the board link', page.getByRole('link', { name: 'Back to the board' }));
+  await targets(page);
+  await axe(page, 'job page, no phone');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await axe(page, 'job page, dark OS setting');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.getByLabel('Phone', { exact: true }).fill('918-555-0143');
+  await page.getByRole('button', { name: 'Save phone' }).click();
+  await expect(page).toHaveURL(/#eta$/);
+
+  // 404s: a malformed id, another org's job (its id under this org's path), and a technician of this org.
+  const notFound = async (who: string, path: string) => expect((await page.goto(path))!.status(), who).toBe(404);
+  await notFound('malformed id', '/o/acme/dispatch/jobs/not-a-uuid');
+  await demoSignIn(page, 'owner@globex.demo.test');
+  await page.goto(`/o/globex/dispatch?date=${TODAY}`);
+  const theirs = (await page.getByRole('row', { name: /^Job / }).getByRole('link', { name: /phone for / }).first().getAttribute('href'))!;
+  const theirId = theirs.split('/').pop()!;
+  await demoSignIn(page, 'admin@acme.demo.test');
+  await notFound('another org’s job', `/o/acme/dispatch/jobs/${theirId}`);
+  await demoSignIn(page, 'member@acme.demo.test');
+  await notFound('technician', new URL(jobUrl).pathname);
+});
