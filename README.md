@@ -32,8 +32,11 @@ npm run dev                                    # http://localhost:7800
 ```
 
 `seed:dispatch` seeds Acme (6 technicians, 24 jobs a day) and Globex (a smaller shop). It creates four days: the fixed
-e2e day 2026-11-16, then three days around today in Chicago time. **Yesterday** is finished: it has a saved plan, and
-every stop has recorded times. **Today** and **tomorrow** are waiting to be planned. Re-running it resets those days.
+day 2026-11-16, then three days around today in Chicago time. **Yesterday** is finished: it has a saved plan, and
+every stop has recorded times. Acme's **today** and **tomorrow** are waiting to be planned. Globex's **today** arrives
+already planned, to show the states the script below otherwise creates (D-100): job J3 pinned to Tech Repair at #2,
+job J5 under **Not placed** (no technician can reach it inside its window) and two unsent ETA drafts. Re-running it
+resets those days. Days before today (the fixed day and yesterday) are read-only except statuses (D-98).
 
 ETA texts are written by Claude when `ANTHROPIC_API_KEY` is set in `.env.local`. Every model call goes through the
 foundation's AI spending limit (`withBudget`; the demo org's limit is $1.00), and Claude's text is only used if it
@@ -57,7 +60,9 @@ move between days.
 5. **10:40, a no-heat call.** First record the morning: a stop nobody marked counts as not started, so a re-plan
    would treat morning jobs whose window has passed as unplaceable (and a pinned one blocks the re-plan). On the board,
    open each stop that should have started by 10:40 (select its block on the timeline) and press **On site**, then
-   **Done** for the finished ones. Then open **Emergency insert** under **Mid-day re-plan**. Re-plan from `10:40`, job `E1040`, any
+   **Done** for the finished ones. If you skip a stop that was due before 10:40, the re-plan is refused and names it
+   (D-97); tick **Re-plan them anyway** only if those stops really haven't started. A dispatcher can take a mistaken
+   tap back one step with **Reopen** on the stop page, until a later plan is saved (D-99). Then open **Emergency insert** under **Mid-day re-plan**. Re-plan from `10:40`, job `E1040`, any
    address with latitude `35.765` and longitude `-95.345`, skill `repair`, and press **Add emergency and re-plan**.
    Started work and pins stay exactly where they were, and the emergency goes on a route. If the only room for it is
    taken by a pin, the pin wins and the board tells you.
@@ -68,11 +73,14 @@ move between days.
    without that approval (TR-06). The sent texts are in the captured-message store, not on anyone's phone.
 7. **Metrics.** Open **Metrics for …**. It shows the current plan's numbers and every plan and re-plan saved that day.
    Change the day to **yesterday** to see plan vs actual: arrived in window, average start against plan, job length
-   against estimate, and one stop that couldn't be completed.
-8. **Two shops.** Sign in as `admin@globex.demo.test`. Globex is a separate shop and sees none of Acme's data.
+   against estimate, and one stop that couldn't be completed. Yesterday's board is read-only: no planning, pins, new
+   jobs or ETA texts, only statuses (D-98).
+8. **Two shops.** Sign in as `admin@globex.demo.test`. Globex is a separate shop and sees none of Acme's data. Its
+   today is already planned: a pinned job, a job under **Not placed** with its reason, and two ETA drafts waiting for
+   approval.
 
-To run the demo on the fixed e2e day instead, open `?date=2026-11-16` (the Phase 2–4 e2e in `e2e/dispatch.spec.ts`
-runs the same steps there).
+The Phase 2–4 e2e in `e2e/dispatch.spec.ts` runs the same steps on Acme's **tomorrow**. It used to run on the fixed day
+`?date=2026-11-16`, which is now in the past and so read-only (D-102).
 
 A Next.js 16 + Prisma 7 + Postgres template with the parts every multi-tenant app rebuilds: magic-link sign-in with TOTP,
 orgs and roles, one authorization path, an append-only audit log, share links, cron, and optional billing (Stripe) and

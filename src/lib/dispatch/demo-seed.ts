@@ -1,7 +1,8 @@
 import type { OrgCtx } from '@/core/authz/guards';
 import { db } from '@/core/db'; // refuses a cloud database (INV-18)
 import { withOrg, type Tx } from '@/core/db/rls';
-import { Problem, type Plan, type Problem as ProblemT } from '@/lib/dispatch/contract';
+import { Problem, REASONS, type Job as JobT, type Plan, type Problem as ProblemT } from '@/lib/dispatch/contract';
+import { etaFacts, etaTemplate } from '@/lib/dispatch/eta';
 import { buildProblem, savePlanIfValid } from '@/lib/dispatch/plan-store';
 import { addDays, dayOf, instantAt, todayIn } from '@/lib/dispatch/time';
 // Bundled as JSON imports (D-83), not read from disk, so the nightly demo reset in a deployed function has them without
@@ -19,12 +20,30 @@ import plan03 from '../../../fixtures/plans/03-demo-day.json';
 //    (TR-02) and every stop with recorded statuses and times, so the metrics page has plan vs actual to show; today
 //    and tomorrow, unplanned, for the live demo (README "Demo script"). A rolling day that falls on the fixed day is
 //    skipped: the fixed day always wins.
+//  - DF-1 (D-100): Globex's today (not Acme's: the e2e and docs/DEMO.md stand on Acme's days) arrives already planned,
+//    showing the states a visitor otherwise only sees after the demo script: a pinned job with a position, a job no
+//    technician can reach inside its window (Not placed, with its reason) and unsent template ETA drafts for half the
+//    stops. The plan goes through the same checker (TR-02); nothing is sent (TR-06).
 // Each demo member is linked to one technician (TR-05). Idempotent: the seeded days' jobs, plans and ETA texts are
 // replaced, techs are matched by name. One org at a time through withOrg, so no cross-org access (INV-32).
 
+/** DF-1 (D-100): what a shop's "today" adds to its fixture day. Fixture ids; the golden plan already honours the pin. */
+type TodayStates = { pin: { job: string; tech: string; position: number }; extra: JobT; unassigned: { job: string; reasons: (typeof REASONS)[number][] } };
+
+const GLOBEX_TODAY: TodayStates = {
+  pin: { job: 'J3', tech: 'T2', position: 2 }, // Tech Repair's 2nd stop in the golden plan, now pinned there
+  // A Tahlequah-side repair (about 45 minutes' drive from the Muskogee home both technicians start from at 08:00) whose
+  // window closes at 08:20: no technician can get there inside it (D-36), so it is Not placed with no-window-fit.
+  extra: {
+    id: 'J5', customer: 'Customer 02-005', address: '5 Placeholder Ridge, Synthetic OK', location: { lat: 35.912, lng: -94.975 },
+    windowStart: 480, windowEnd: 500, durationMin: 45, priority: 'standard', skill: 'repair',
+  },
+  unassigned: { job: 'J5', reasons: ['no-window-fit'] },
+};
+
 const SEEDS = [
-  { slug: 'acme', fixture: problem03, member: 'member@acme.demo.test', memberTech: 'Muskogee One', golden: plan03 },
-  { slug: 'globex', fixture: problem02, member: 'member@globex.demo.test', memberTech: 'Tech Repair', golden: plan02 },
+  { slug: 'acme', fixture: problem03, member: 'member@acme.demo.test', memberTech: 'Muskogee One', golden: plan03, today: null },
+  { slug: 'globex', fixture: problem02, member: 'member@globex.demo.test', memberTech: 'Tech Repair', golden: plan02, today: GLOBEX_TODAY },
 ] as const;
 
 // Invented people (no real customers, D-10). Deterministic by job index.
@@ -53,8 +72,11 @@ export async function seedDispatch(opts: { today?: string } = {}): Promise<strin
     const techIds = await withOrg({ orgId: org.id }, (tx) => upsertTechs(tx, org.id, p, member?.id ?? null, s.memberTech));
     const notes: string[] = [];
     for (const [day, kind] of days) {
-      const jobIds = await withOrg({ orgId: org.id }, (tx) => replaceDay(tx, org.id, p, day, kind, techIds));
+      const staged = kind === 'open' && day === today ? s.today : null;
+      const dayProblem = staged ? withTodayStates(p, staged) : p;
+      const jobIds = await withOrg({ orgId: org.id }, (tx) => replaceDay(tx, org.id, dayProblem, day, kind, techIds));
       if (kind === 'finished') notes.push(`${day} finished (${await finishDay(org.id, s.slug, day, p, golden, techIds, jobIds)})`);
+      else if (staged) notes.push(`${day} planned (${await stageToday(org.id, s.slug, day, golden, staged, techIds, jobIds)})`);
       else notes.push(`${day} ${kind === 'fixed' ? 'fixed e2e day' : 'to plan'}`);
     }
     out.push(`${s.slug}: ${p.techs.length} technicians, ${p.jobs.length} jobs a day: ${notes.join('; ')}${member ? ` (${s.member} is ${s.memberTech})` : ''}`);
@@ -98,18 +120,58 @@ async function replaceDay(tx: Tx, orgId: string, p: ProblemT, day: string, kind:
   return ids;
 }
 
-/**
- * Yesterday: the fixture's golden plan, moved onto the seeded rows, saved through savePlanIfValid (the checker decides,
- * TR-02), then synthetic actuals: each stop on site a little off plan and done a little off its estimate; one stop
- * can't be completed. Deterministic, so the metrics page shows the same numbers every time.
- */
-async function finishDay(orgId: string, slug: string, day: string, p: ProblemT, golden: Plan, techIds: Map<string, string>, jobIds: Map<string, string>): Promise<string> {
+/** DF-1 (D-100): the fixture day plus today's extra job and pin (fixture ids). */
+function withTodayStates(p: ProblemT, t: TodayStates): ProblemT {
+  const jobs = p.jobs.map((j) => (j.id === t.pin.job ? { ...j, pin: { techId: t.pin.tech, position: t.pin.position } } : j));
+  return { ...p, jobs: [...jobs, t.extra] };
+}
+
+/** The golden plan moved onto the seeded rows for `day` (fixture ids → row ids). */
+function onRows(golden: Plan, day: string, techIds: Map<string, string>, jobIds: Map<string, string>): Plan {
   const plan = { ...structuredClone(golden), date: day };
   for (const r of plan.routes) {
     r.techId = techIds.get(r.techId)!;
     for (const st of r.stops) st.jobId = jobIds.get(st.jobId)!;
   }
   for (const u of plan.unassigned) u.jobId = jobIds.get(u.jobId)!;
+  return plan;
+}
+
+/**
+ * DF-1 (D-100): today, planned. The golden plan plus the unreachable job as unassigned, saved through savePlanIfValid
+ * (the checker re-derives the reason and checks the pin, TR-02), then template ETA drafts for the first stop of each
+ * route (half the stops), drafted and never sent: sending needs a dispatcher's approval (TR-06).
+ */
+async function stageToday(orgId: string, slug: string, day: string, golden: Plan, t: TodayStates, techIds: Map<string, string>, jobIds: Map<string, string>): Promise<string> {
+  const plan = onRows(golden, day, techIds, jobIds);
+  plan.unassigned.push({ jobId: jobIds.get(t.unassigned.job)!, reasons: t.unassigned.reasons });
+  const ctx = { orgId, userId: null, slug } as unknown as OrgCtx; // the seed acts as the system (audit actor null)
+  const saved = await withOrg({ orgId }, async (tx) => savePlanIfValid(tx, ctx, await buildProblem(tx, orgId, day), plan));
+  if (!saved.ok) throw new Error(`seed: the ${day} plan failed the checker (${saved.codes.join(', ')})`);
+  const firsts = new Set(plan.routes.map((r) => r.stops.find((st) => st.seq === 1)?.jobId).filter((id): id is string => !!id));
+  const drafts = await withOrg({ orgId }, async (tx) => {
+    const [org, jobs, techs] = await Promise.all([
+      tx.org.findUniqueOrThrow({ where: { id: orgId }, select: { name: true } }),
+      tx.job.findMany({ where: { orgId, id: { in: [...firsts] } } }),
+      tx.technician.findMany({ where: { orgId }, select: { id: true, name: true } }),
+    ]);
+    const facts = etaFacts({ plan, date: day, shop: org.name, jobs: new Map(jobs.map((j) => [j.id, j])), techNames: new Map(techs.map((x) => [x.id, x.name])) });
+    const phones = new Map(jobs.map((j) => [j.id, j.customerPhone]));
+    for (const f of facts)
+      await tx.etaText.create({ data: { orgId, planId: saved.planId, jobId: f.jobId, phone: phones.get(f.jobId) ?? null, body: etaTemplate(f), source: 'template', status: 'draft', createdById: null } });
+    return facts.length;
+  });
+  const stops = plan.routes.reduce((n, r) => n + r.stops.length, 0);
+  return `${stops} stops, 1 pinned, ${plan.unassigned.length} not placed, ${drafts} ETA drafts unsent`;
+}
+
+/**
+ * Yesterday: the fixture's golden plan, moved onto the seeded rows, saved through savePlanIfValid (the checker decides,
+ * TR-02), then synthetic actuals: each stop on site a little off plan and done a little off its estimate; one stop
+ * can't be completed. Deterministic, so the metrics page shows the same numbers every time.
+ */
+async function finishDay(orgId: string, slug: string, day: string, p: ProblemT, golden: Plan, techIds: Map<string, string>, jobIds: Map<string, string>): Promise<string> {
+  const plan = onRows(golden, day, techIds, jobIds);
   const ctx = { orgId, userId: null, slug } as unknown as OrgCtx; // the seed acts as the system (audit actor null)
   const saved = await withOrg({ orgId }, async (tx) => savePlanIfValid(tx, ctx, await buildProblem(tx, orgId, day), plan));
   if (!saved.ok) throw new Error(`seed: the ${day} plan failed the checker (${saved.codes.join(', ')})`);
