@@ -23,7 +23,7 @@ lands in the app's captured-message store. Written 2026-11-24 from `main` at `aa
 They were **not** re-run in the 2026-11-24 session that wrote this file (no Postgres there, D-76); the pack PR's CI
 runs them again. Since 2026-12-06 (D-102) the `e2e/dispatch.spec.ts` steps run on the seeded **tomorrow** in Chicago
 time, not on the fixed day `2026-11-16` (now in the past, so read-only, D-98) and not on "today" (`e2e/design.spec.ts`
-plans today). On that branch both e2e files passed locally (28 tests, Postgres 16, D-107); CI on its PR is the record.
+plans today). On that branch the whole Playwright suite passed in the run's cloud sandbox (Postgres 16, D-107); CI on its PR is the record.
 "Not yet clicked through by Shane" means no test covers it and no person has checked it by hand either.
 
 ## Start it

@@ -6,7 +6,7 @@ import { resetAuthTables } from '../helpers/auth';
 import { addMember, makeOrg } from '../helpers/org';
 
 // D-83: the nightly demo reset rides the daily /api/cron, and only when both flags are set. The seed it runs is the one
-// tests/truckroll/seed-demo.test.ts drives against Postgres; here the seed is a stub, so no database is needed.
+// tests/truckroll/seed-demo.test.ts drives against Postgres; here the seed is a stub, except in the last block (DF-1).
 describe('the nightly demo reset', () => {
   it('runs only with DEMO_MODE=1 and TRUCKROLL_DEMO_RESET=1', () => {
     expect(demoResetOn({ DEMO_MODE: '1', TRUCKROLL_DEMO_RESET: '1' })).toBe(true);

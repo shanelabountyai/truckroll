@@ -27,6 +27,22 @@ export const NEXT_STATUS: Record<JobStatus, JobStatus[]> = {
  * re-plan: it only says which status a job goes back to. Statuses without an entry have no step back.
  */
 export const REOPEN: Partial<Record<JobStatus, JobStatus>> = { done: 'on_site', on_site: 'en_route', en_route: 'scheduled', cant_complete: 'on_site' };
+
+/**
+ * The step back a reopen actually takes (review, D-108): REOPEN's step, but never to a status that was skipped. D-44
+ * lets a job go scheduled → on site and en route → can't complete directly, so on site with no en-route time goes back
+ * to scheduled, and can't complete with no on-site time goes back to en route.
+ */
+export function reopenTarget(status: JobStatus, at: { enRouteAt: Date | null; onSiteAt: Date | null }): JobStatus | undefined {
+  const to = REOPEN[status];
+  if (to === 'en_route' && !at.enRouteAt) return 'scheduled';
+  if (to === 'on_site' && status === 'cant_complete' && !at.onSiteAt) return at.enRouteAt ? 'en_route' : 'scheduled';
+  return to;
+}
+/** When the status a reopen would undo was recorded (D-99, D-104): the time column that step set. */
+export function statusRecordedAt(j: { status: string; enRouteAt: Date | null; onSiteAt: Date | null; doneAt: Date | null }): Date | null {
+  return j.status === 'done' || j.status === 'cant_complete' ? j.doneAt : j.status === 'on_site' ? j.onSiteAt : j.status === 'en_route' ? j.enRouteAt : null;
+}
 export const STATUS_LABEL: Record<JobStatus, string> = { unscheduled: 'unscheduled', scheduled: 'scheduled', en_route: 'en route', on_site: 'on site', done: 'done', cant_complete: 'can’t complete' };
 
 /** What a re-plan needs to know about a job beyond the contract: its status, and actual times on the plan's day. */

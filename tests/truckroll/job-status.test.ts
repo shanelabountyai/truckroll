@@ -117,6 +117,25 @@ describe('Reopen (dispatcher only, one step back)', () => {
     for (const a of rows) expect([a.actorUserId, (a.data as { by: string }).by]).toEqual([users.admin, 'dispatcher']);
   });
 
+  it('never steps back to a status that was skipped (review, D-108): on site straight from scheduled goes back to scheduled; en route → can’t complete goes back to en route', async () => {
+    await as('one', { id: seeded.job.get(MINE), status: 'on_site' }); // a mistaken tap, no en route first
+    expect((await reopen('admin', MINE)).redirected).toBeDefined();
+    let j = await job(MINE);
+    expect([j.status, j.onSiteAt, j.enRouteAt]).toEqual(['scheduled', null, null]);
+    await as('one', { id: seeded.job.get(MINE), status: 'en_route' });
+    await as('one', { id: seeded.job.get(MINE), status: 'cant_complete', note: 'Gate locked' });
+    expect((await reopen('admin', MINE)).redirected).toBeDefined();
+    j = await job(MINE);
+    expect([j.status, j.statusNote, j.doneAt, j.enRouteAt instanceof Date]).toEqual(['en_route', null, null, true]);
+    expect((await reopen('admin', MINE)).redirected).toBeDefined();
+    expect((await job(MINE)).status).toBe('scheduled');
+  });
+
+  it('a status with no recorded time can’t be reopened, and says so', async () => {
+    await db.job.update({ where: { id: seeded.job.get(MINE)! }, data: { status: 'done', doneAt: null, onSiteAt: new Date() } });
+    expect((await reopen('admin', MINE)).error).toMatch(/no recorded time for its done status/);
+  });
+
   it('can’t complete → on site, and the note goes with it', async () => {
     await as('one', { id: seeded.job.get(MINE), status: 'on_site' });
     await as('one', { id: seeded.job.get(MINE), status: 'cant_complete', note: 'Needs a part' });

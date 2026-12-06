@@ -112,7 +112,7 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
       )}
 
       {past && (
-        <p aria-label="Finished day" style={{ ...notice, borderLeft: `4px solid ${C.amberMid}` }}>
+        <p role="note" aria-label="Finished day" style={{ ...notice, borderLeft: `4px solid ${C.amberMid}` }}>
           <strong>This day is over.</strong> {PAST_DAY_RULE} Planning, pins, new jobs, re-plans, emergency inserts and ETA texts are not offered here.
         </p>
       )}

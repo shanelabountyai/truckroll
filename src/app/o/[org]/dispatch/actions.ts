@@ -13,7 +13,7 @@ import { approveAndSend, discardEtaText, draftEtaTexts, editEtaText } from '@/li
 import { DISPATCH } from '@/lib/dispatch/roles';
 import { refusePastDay } from '@/lib/dispatch/past-days';
 import { buildProblem, currentPlan, loadReplan, lockDispatch, pinConflictMessage, replanPinMessage, savePlanIfValid, saveReplanIfValid, startedJobs, unmarkedBefore } from '@/lib/dispatch/plan-store';
-import { ACTIVE, NEXT_STATUS as NEXT, REOPEN, STATUS_LABEL, type JobStatus } from '@/lib/dispatch/replan';
+import { ACTIVE, NEXT_STATUS as NEXT, reopenTarget, STATUS_LABEL, statusRecordedAt, type JobStatus } from '@/lib/dispatch/replan';
 import { isDispatcher } from '@/lib/dispatch/roles';
 import { solveProblem, SolverUnavailable } from '@/lib/dispatch/solver-client';
 import { DATE_RE, dayOf, hhmm, isoDay, isRealDay, parseHHMM } from '@/lib/dispatch/time';
@@ -374,13 +374,9 @@ export const setJobStatus = orgAction(
   },
 );
 
-/** When the status a reopen would undo was recorded (D-99): the time column that step set. */
-const recordedAt = (j: { status: string; enRouteAt: Date | null; onSiteAt: Date | null; doneAt: Date | null }) =>
-  j.status === 'done' || j.status === 'cant_complete' ? j.doneAt : j.status === 'on_site' ? j.onSiteAt : j.status === 'en_route' ? j.enRouteAt : null;
-
 /**
  * UX-S11 (D-99): the dispatcher's "Reopen", one step back (REOPEN: done → on site, on site → en route, en route →
- * scheduled, can't complete → on site). Dispatchers only; the job must be on the day's current plan; D-44's one active
+ * scheduled, can't complete → on site; never to a status that was skipped, reopenTarget, D-108). Dispatchers only; the job must be on the day's current plan; D-44's one active
  * job per technician holds; the time the undone step set is cleared. Audited like D-44 (`dispatch.job_status`, the
  * dispatcher as actor, `reopen: true`). Refused once a later plan exists: a plan saved after the status was recorded
  * (D-104) was built on that status. A status change, so a past day allows it (D-98). No technician undo.
@@ -398,10 +394,11 @@ export const reopenJob = orgAction(
       const stop = plan ? await tx.planStop.findFirst({ where: { ...inOrg(ctx), planId: plan.id, jobId: job.id }, include: { tech: { select: { id: true, name: true } } } }) : null;
       if (!plan || !stop) throw new Refused(`Job ${job.ref} is not on the current plan, so it can’t be reopened.`);
       const from = job.status as JobStatus;
-      const to = REOPEN[from];
+      const to = reopenTarget(from, job);
       if (!to) throw new Refused(`Job ${job.ref} is ${STATUS_LABEL[from]}; there is no step back to reopen.`);
-      const at = recordedAt(job);
-      if (!at || plan.createdAt > at)
+      const at = statusRecordedAt(job);
+      if (!at) throw new Refused(`Job ${job.ref} can’t be reopened: there is no recorded time for its ${STATUS_LABEL[from]} status, so it can’t be checked against the saved plans. Re-plan around it instead.`);
+      if (plan.createdAt > at)
         throw new Refused(`Job ${job.ref} can’t be reopened: a plan was saved after it was marked ${STATUS_LABEL[from]}, and that plan counts on it. Re-plan around it instead.`);
       if (ACTIVE.includes(to)) {
         const busy = await tx.planStop.findFirst({
@@ -414,10 +411,11 @@ export const reopenJob = orgAction(
         where: { id: job.id },
         data: {
           status: to,
-          ...(from === 'done' || from === 'cant_complete' ? { doneAt: null } : {}),
+          // Every time later than the status gone back to is cleared (the undone step, and nothing a skipped step set).
+          doneAt: null,
+          ...(to === 'scheduled' || to === 'en_route' ? { onSiteAt: null } : {}),
+          ...(to === 'scheduled' ? { enRouteAt: null } : {}),
           ...(from === 'cant_complete' ? { statusNote: null } : {}),
-          ...(from === 'on_site' ? { onSiteAt: null } : {}),
-          ...(from === 'en_route' ? { enRouteAt: null } : {}),
         },
       });
       await audit(ctx, 'dispatch.job_status', { targetType: 'job', targetId: job.id, data: { from, to, techId: stop.tech.id, by: 'dispatcher', reopen: true } }, tx);

@@ -71,6 +71,7 @@ test('a technician sees only their own day; another tech’s stop is a 404', asy
 
   await mine.getByRole('link').first().click();
   await expect(page.getByText('Muskogee One, stop 1')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Reopen/ })).toHaveCount(0); // UX-S11 (D-99): no technician undo
 
   const theirs = await db.query(
     `SELECT s.id FROM "PlanStop" s JOIN "Technician" t ON t.id = s."techId" WHERE t.name <> 'Muskogee One' AND s."planId" = (SELECT "planId" FROM "PlanStop" WHERE id = $1) LIMIT 1`,
@@ -152,6 +153,8 @@ test('the emergency at 10:40 lands with pins and started work intact (TR-03)', a
       await page.getByRole('button', { name: `Done: job ${s.job}` }).click();
       await expect(page.getByRole('heading', { name: new RegExp(`Job ${s.job}`) })).toContainText('done');
     }
+    // UX-S11 (D-99): the dispatcher is offered Reopen on a stop just marked (no plan saved since).
+    await expect(page.getByRole('button', { name: `Reopen: back to on site (job ${s.job})` }).or(page.getByRole('button', { name: `Reopen: back to scheduled (job ${s.job})` }))).toBeVisible();
   }
   const startedJobs = [...base.values()].filter((s) => s.start <= AS_OF).map((s) => s.job);
 
@@ -307,10 +310,11 @@ test('a finished day’s board offers no plan, re-plan, pin, new job or ETA butt
   for (const name of ['Plan the day', 'Plan the day again', 'Re-plan', 'Add emergency and re-plan', 'Add job', 'Draft ETA texts', 'Draft ETA texts again']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Pin J/ })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /^View phone for J/ }).first()).toBeVisible();
-  // A status can still be recorded there, and the dispatcher sees Reopen on a finished stop (it refuses, because the
-  // seeded plan was saved after the seeded times, D-104).
+  // The stop page still opens; Reopen is not offered there, because the seeded plan was saved after the seeded times
+  // (D-104, D-108): the action would refuse it.
   await page.getByRole('region', { name: /^Route for / }).first().getByRole('link').first().click();
-  await expect(page.getByRole('button', { name: /^Reopen job J\d+: back to / })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Job J\d+/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Reopen: back to / })).toHaveCount(0);
 });
 
 test('a technician can’t open the metrics page or approve texts', async ({ page }) => {
