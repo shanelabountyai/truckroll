@@ -77,6 +77,20 @@ export async function startedJobs(tx: Tx, orgId: string, date: string): Promise<
   return tx.job.count({ where: { orgId, date: dayOf(date), status: { in: [...FROZEN] } } });
 }
 
+/**
+ * UX-M2 (D-97): job numbers of the stops on plan `planId` that were planned to start before `asOf` but are still
+ * `scheduled` (nobody marked them). A re-plan would count them as not started (D-40); the dispatcher is told first.
+ * Reads the saved stops only: no change to how a re-plan is built.
+ */
+export async function unmarkedBefore(tx: Tx, orgId: string, planId: string, asOf: number): Promise<string[]> {
+  const stops = await tx.planStop.findMany({
+    where: { orgId, planId, start: { lt: asOf }, job: { status: 'scheduled' } },
+    select: { job: { select: { ref: true } } },
+    orderBy: [{ start: 'asc' }, { job: { ref: 'asc' } }],
+  });
+  return stops.map((s) => s.job.ref);
+}
+
 export interface ReplanState {
   input: ReplanInput;
   build: ReplanBuild;

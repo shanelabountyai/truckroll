@@ -22,6 +22,11 @@ export const NEXT_STATUS: Record<JobStatus, JobStatus[]> = {
   done: [],
   cant_complete: [],
 };
+/**
+ * UX-S11 (D-99): the dispatcher's one step back ("Reopen"). Not a move a technician can make, and not read by the
+ * re-plan: it only says which status a job goes back to. Statuses without an entry have no step back.
+ */
+export const REOPEN: Partial<Record<JobStatus, JobStatus>> = { done: 'on_site', on_site: 'en_route', en_route: 'scheduled', cant_complete: 'on_site' };
 export const STATUS_LABEL: Record<JobStatus, string> = { unscheduled: 'unscheduled', scheduled: 'scheduled', en_route: 'en route', on_site: 'on site', done: 'done', cant_complete: 'can’t complete' };
 
 /** What a re-plan needs to know about a job beyond the contract: its status, and actual times on the plan's day. */

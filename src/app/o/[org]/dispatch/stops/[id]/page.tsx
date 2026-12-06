@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { requireOrg } from '@/core/authz/guards';
-import { NEXT_STATUS, type JobStatus } from '@/lib/dispatch/replan';
+import { ActionForm } from '@/core/ui/action-form';
+import { NEXT_STATUS, REOPEN, STATUS_LABEL, type JobStatus } from '@/lib/dispatch/replan';
 import { isDispatcher } from '@/lib/dispatch/roles';
 import { readStop } from '@/lib/dispatch/tech-day';
 import { isoDay } from '@/lib/dispatch/time';
-import { C } from '@/app/ui/theme';
+import { C, btn } from '@/app/ui/theme';
+import { reopenJob } from '../../actions';
 import { PRIORITY_LOOK, clock, dayName, dayTitle, minutes, wall } from '../../look';
 import { StatusBadge, StatusButtons } from '../../status-buttons';
 
@@ -28,6 +30,8 @@ export default async function StopPage({ params }: { params: Promise<{ org: stri
   const status = s.job.status as JobStatus;
   const prio = PRIORITY_LOOK[s.job.priority] ?? PRIORITY_LOOK.standard!;
   const emergency = s.job.priority === 'emergency';
+  // UX-S11 (D-99): the dispatcher's one step back. Dispatchers only, on a stop of the current plan with a step back.
+  const reopenTo = dispatcher && s.current ? REOPEN[status] : undefined;
   return (
     <main style={{ maxWidth: 480, margin: '0 auto', padding: 0, fontSize: 16 }}>
       <div style={{ background: C.card, color: C.ink, borderBottom: `1px solid ${C.cardEdge}`, padding: '4px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
@@ -68,6 +72,16 @@ export default async function StopPage({ params }: { params: Promise<{ org: stri
             </>
           ) : (
             <p style={{ margin: 0, fontSize: 14 }}>This stop is from an earlier plan; open the day’s current plan to update it.</p>
+          )}
+          {reopenTo && (
+            <ActionForm action={reopenJob.bind(null, ctx.slug)}>
+              <input type="hidden" name="id" value={s.job.id} />
+              <input type="hidden" name="back" value="stop" />
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', borderTop: `1px solid ${C.ruleSoft}`, paddingTop: 10 }}>
+                <button type="submit" style={btn.secondary} aria-label={`Reopen job ${s.job.ref}: back to ${STATUS_LABEL[reopenTo]}`}>Reopen: back to {STATUS_LABEL[reopenTo]}</button>
+                <span style={{ fontSize: 13, color: C.text2, flex: '1 1 200px' }}>Dispatcher only: undoes the last status, one step. Not possible once a plan was saved after it.</span>
+              </div>
+            </ActionForm>
           )}
         </section>
         <section aria-labelledby="recorded" style={{ background: C.card, border: `1px solid ${C.cardEdge}`, borderRadius: 12, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 6 }}>

@@ -5,6 +5,7 @@ import { ActionForm } from '@/core/ui/action-form';
 import { PRIORITIES, SKILLS, type Plan } from '@/lib/dispatch/contract';
 import { etaEditHint, etaFacts } from '@/lib/dispatch/eta';
 import type { PlanMetrics } from '@/lib/dispatch/metrics';
+import { PAST_DAY_RULE, isPastDay } from '@/lib/dispatch/past-days';
 import { currentPlan } from '@/lib/dispatch/plan-store';
 import { FROZEN, type JobStatus } from '@/lib/dispatch/replan';
 import { isDispatcher } from '@/lib/dispatch/roles';
@@ -75,6 +76,8 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
   const linked = new Set(techs.map((t) => t.userId).filter(Boolean));
   const started = jobs.filter((j) => FROZEN.includes(j.status as JobStatus)).length;
   const isToday = date === todayIn();
+  // UX-S9 (D-98): a past day is read-only except statuses; its forms are hidden and the actions refuse it too.
+  const past = isPastDay(date);
   const asOfDefault = isToday ? hhmm(nowMinuteIn()) : '';
   const unplacedEmergencies = (plan?.unassigned ?? []).filter((u) => jobInfo.get(u.jobId)?.priority === 'emergency');
   const num = (k: string) => (typeof q[k] === 'string' && /^\d{1,4}$/.test(q[k] as string) ? Number(q[k]) : null);
@@ -108,6 +111,12 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
         <p role="status" style={notice}>Re-plan saved as of {replannedAt}: {placed} stops, {saved.unassignedCount} unassigned. Started jobs and pins were kept.{saved.unassignedCount ? ' Jobs that no longer fit are listed under Not placed.' : ''}</p>
       )}
 
+      {past && (
+        <p aria-label="Finished day" style={{ ...notice, borderLeft: `4px solid ${C.amberMid}` }}>
+          <strong>This day is over.</strong> {PAST_DAY_RULE} Planning, pins, new jobs, re-plans, emergency inserts and ETA texts are not offered here.
+        </p>
+      )}
+
       {(unplacedEmergencies.length > 0 || offPlanEmergencies.length > 0) && (
         <div role="alert" aria-label="Unplaced emergencies" className="tr-onDark" style={{ background: C.red, color: '#FFFFFF', borderRadius: 12, padding: '14px 18px', display: 'flex', flexWrap: 'wrap', gap: '12px 20px', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
@@ -132,7 +141,7 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <a href="#jobs" style={{ ...btn.primary, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', background: '#FFFFFF', color: C.redDark, border: '2px solid #FFFFFF', boxSizing: 'border-box' }}>Review pins</a>
-            {plan && <a href="#replan" style={{ ...btn.primary, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', background: 'transparent', color: '#FFFFFF', border: '2px solid #FFFFFF', boxSizing: 'border-box' }}>Re-plan</a>}
+            {plan && !past && <a href="#replan" style={{ ...btn.primary, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', background: 'transparent', color: '#FFFFFF', border: '2px solid #FFFFFF', boxSizing: 'border-box' }}>Re-plan</a>}
             {[...unplacedEmergencies.map((u) => jobById.get(u.jobId)?.customerPhone), ...offPlanEmergencies.map((j) => j.customerPhone)].filter(Boolean).slice(0, 1).map((phone) => (
               <a key={phone} href={`tel:${phone}`} style={{ ...btn.primary, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', background: 'transparent', color: '#FFFFFF', border: '2px solid #FFFFFF', boxSizing: 'border-box' }}>Call customer</a>
             ))}
@@ -140,7 +149,7 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
         </div>
       )}
 
-      {started === 0 ? (
+      {past ? null : started === 0 ? (
         <section aria-labelledby="plan-day" style={{ ...cardPad, display: 'flex', flexWrap: 'wrap', gap: '10px 20px', alignItems: 'center' }}>
           <h2 id="plan-day" style={{ margin: 0, fontSize: 16, flexBasis: '100%' }}>{plan ? 'Plan the day again' : 'Plan the day'}</h2>
           <ActionForm action={bind(planDay)}>
@@ -216,21 +225,22 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
               )}
             </section>
           )}
-          {plan && <EtaPanel slug={ctx.slug} date={date} rows={etas.map((r) => ({ ...r, hint: editHints.get(r.jobId) ?? null }))} aiConfigured={!!process.env.ANTHROPIC_API_KEY?.trim()} flash={etaFlash} />}
+          {plan && <EtaPanel slug={ctx.slug} date={date} rows={etas.map((r) => ({ ...r, hint: editHints.get(r.jobId) ?? null }))} aiConfigured={!!process.env.ANTHROPIC_API_KEY?.trim()} flash={etaFlash} readOnly={past} />}
           {!plan && <p style={{ ...cardPad, margin: 0, ...help }}>Unplaced jobs and customer ETA texts show here once the day is planned.</p>}
         </aside>
       </div>
 
-      {plan && (
+      {plan && !past && (
         <section id="replan" aria-label="Re-plan" style={{ ...cardPad, display: 'flex', flexDirection: 'column', gap: 12, scrollMarginTop: 12 }}>
           <h2 style={{ margin: 0, fontSize: 16 }}>Mid-day re-plan</h2>
           <ActionForm action={bind(replanDay)}>
             <input type="hidden" name="date" value={date} />
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
               <label style={field}>Re-plan from <input name="asOf" type="time" required defaultValue={asOfDefault} style={input} /></label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, fontSize: 14 }}><input type="checkbox" name="anyway" /> Re-plan them anyway</label>
               <button type="submit" style={btn.primary}>Re-plan</button>
               <span style={{ ...help, flex: '1 1 360px' }}>
-                Jobs en route, on site, done or can&apos;t-complete stay exactly where they are; each technician starts from their current job (or the last one they finished, or home) as their statuses say. A stop nobody marked counts as not started. Pins are kept; an emergency never displaces a pin.
+                Jobs en route, on site, done or can&apos;t-complete stay exactly where they are; each technician starts from their current job (or the last one they finished, or home) as their statuses say. A stop nobody marked counts as not started, so if any stop due to start before the re-plan time is unmarked, the re-plan is refused and names them: mark them first, or tick &ldquo;Re-plan them anyway&rdquo;. Pins are kept; an emergency never displaces a pin.
               </span>
             </div>
           </ActionForm>
@@ -251,6 +261,7 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
                 <label style={field}>Skill <select name="skill" defaultValue="repair" aria-label="Emergency skill" style={input}>{SKILLS.map((x) => <option key={x}>{x}</option>)}</select></label>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, fontSize: 14 }}><input type="checkbox" name="anyway" aria-label="Re-plan them anyway (Emergency insert)" /> Re-plan them anyway</label>
                 <button type="submit" style={btn.danger}>Add emergency and re-plan</button>
                 <span style={help}>The window opens at the re-plan time. The job is added first; if the re-plan can&apos;t be saved, it stays on the board unassigned and you are told why.</span>
               </div>
@@ -282,7 +293,7 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
                 return (
                   <tr key={j.id} aria-label={`Job ${j.ref}`}>
                     <td style={{ ...td, fontWeight: 700 }}>{stopHref(j.id) ? <a href={stopHref(j.id)!}>{j.ref}</a> : j.ref}</td>
-                    <td style={td}>{j.customer}<br /><span style={{ fontSize: 12, color: C.text3 }}>{j.address}{j.customerPhone ? ` · ${j.customerPhone}` : ''}</span><br /><a href={`/o/${ctx.slug}/dispatch/jobs/${j.id}`} aria-label={`${j.customerPhone ? 'Edit phone' : 'Add phone'} for ${j.ref}`} style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>{j.customerPhone ? 'Edit phone' : 'Add phone'}</a></td>
+                    <td style={td}>{j.customer}<br /><span style={{ fontSize: 12, color: C.text3 }}>{j.address}{j.customerPhone ? ` · ${j.customerPhone}` : ''}</span><br /><a href={`/o/${ctx.slug}/dispatch/jobs/${j.id}`} aria-label={`${past ? 'View phone' : j.customerPhone ? 'Edit phone' : 'Add phone'} for ${j.ref}`} style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>{past ? 'View phone' : j.customerPhone ? 'Edit phone' : 'Add phone'}</a></td>
                     <td style={td}>{hhmm(j.windowStart)}–{hhmm(j.windowEnd)}</td>
                     <td style={td}>{j.durationMin} min</td>
                     <td style={td}>{j.skill}</td>
@@ -290,7 +301,9 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
                     <td style={td}><StatusBadge status={j.status as JobStatus} /></td>
                     <td style={td}>{a ? `${techName.get(a.techId)} #${a.seq}` : reasons.get(j.id)?.join(', ') ?? '—'}</td>
                     <td style={{ ...td, paddingTop: 5, paddingBottom: 5 }}>
-                      {FROZEN.includes(j.status as JobStatus) ? (
+                      {past ? (
+                        <span style={{ color: C.text2 }}>{j.pinTechId ? `Pinned to ${techName.get(j.pinTechId)}${j.pinPosition ? ` at #${j.pinPosition}` : ''}` : '—'}</span>
+                      ) : FROZEN.includes(j.status as JobStatus) ? (
                         <span style={{ color: C.text2 }}>{j.pinTechId ? `Pinned to ${techName.get(j.pinTechId)}${j.pinPosition ? ` at #${j.pinPosition}` : ''} · started` : 'started'}</span>
                       ) : j.pinTechId ? (
                         <ActionForm action={bind(unpinJob)}>
@@ -347,7 +360,7 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
       </section>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
-        <details style={{ ...card, flex: '1 1 420px', minWidth: 0, padding: '4px 16px' }}>
+        {!past && <details style={{ ...card, flex: '1 1 420px', minWidth: 0, padding: '4px 16px' }}>
           <summary>Add a job</summary>
           <ActionForm action={bind(addJob)}>
             <input type="hidden" name="date" value={date} />
@@ -366,7 +379,7 @@ export default async function DispatchBoard({ params, searchParams }: { params: 
             </div>
             <p style={{ margin: '0 0 12px' }}><button type="submit" style={btn.primary}>Add job</button></p>
           </ActionForm>
-        </details>
+        </details>}
 
         <details style={{ ...card, flex: '1 1 420px', minWidth: 0, padding: '4px 16px' }}>
           <summary>Add a technician</summary>
