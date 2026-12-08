@@ -1,5 +1,18 @@
 # NEXT
 
+## ▶ 2026-12-08: live deploy, DEPLOY.md step 6 in progress (PR #14 merged; #15, #16, #17 still open drafts)
+- **Done, checked:** Neon migrated 27/27, seeded (Org 2, User 6, Job 112), `rolbypassrls` = `t`. Vercel builds from `main`.
+- **Decided (Shane, 2026-12-08):** the app lives at `https://truckroll.labintelligence.co` (like callboard and gavel).
+  `.env.hosted` `APP_URL` corrected to it; it held a Neon connection string with the password, which was then
+  printed in a session transcript, so **the Neon owner password gets reset**.
+- **Set in Vercel `truckroll` (Production):** `APP_URL`, `EMAIL_ENABLED=0`, `SMS_ENABLED=0`, `DEMO_MODE=1`,
+  `TRUCKROLL_DEMO_RESET=1`, `SOLVER_URL=https://truckroll-solver-shanelabountyai-8212s-projects.vercel.app`.
+- **Shane, secrets:** (1) Neon: reset the owner password, paste the new strings into `.env.hosted` `DATABASE_URL`/`DIRECT_URL`;
+  (2) `vercel env add <NAME> production` for `DATABASE_URL` (pooled), `AUTH_SECRET` (same as `.env.hosted`),
+  `DEMO_ACCESS_PASSWORD`, `CRON_SECRET`, `SOLVER_TOKEN`; the same `SOLVER_TOKEN` in `truckroll-solver`.
+- **Then:** redeploy both projects → `vercel domains add truckroll.labintelligence.co truckroll` (refused while the
+  latest production build is red) → Cloudflare `A truckroll 76.76.21.21`, DNS-only → smoke checks 9.1–9.6 → README address.
+
 ## ▶ 2026-12-05: PR #14 pre-merge review (branch `design/leftovers`, draft, **not deployed**, Shane merges)
 Shane chose an independent pre-merge review in chat at about 11:45 AM CT. Judgment calls: D-95, D-96. Docs only: no code changed.
 - **Review of `db8ac25`:** a fresh agent: **0 must-fix**, 6 should-fix (doc figures, missing tests), 3 notes (D-96).
