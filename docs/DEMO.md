@@ -2,7 +2,8 @@
 
 **Not deployed.** Truckroll runs on a laptop against synthetic data only: two made-up shops around Muskogee and
 Tahlequah, Oklahoma, invented customers, fictional 918-555-01xx numbers. No real SMS is ever sent; an approved text
-lands in the app's captured-message store. Written 2026-11-24 from `main` at `aa4897e`.
+lands in the app's captured-message store. Written 2026-11-24 from `main` at `aa4897e`; updated 2026-12-06 on branch
+`decisions/2026-12-06` for D-97 to D-102 (stops 2–4, 8, 9, 15, 17 and "How to read").
 
 ## At a glance
 
@@ -20,8 +21,10 @@ lands in the app's captured-message store. Written 2026-11-24 from `main` at `aa
 "Verified by" names the automated test that drives that stop. Those tests last passed together in CI on `main`
 (run [44571003644](https://github.com/shanelabountyai/truckroll/actions/runs/44571003644), 2026-11-19, `aa4897e`).
 They were **not** re-run in the 2026-11-24 session that wrote this file (no Postgres there, D-76); the pack PR's CI
-runs them again. Most e2e steps run on the fixed day `2026-11-16`, not on "today". "Not yet clicked through by Shane"
-means no test covers it and no person has checked it by hand either.
+runs them again. Since 2026-12-06 (D-102) the `e2e/dispatch.spec.ts` steps run on the seeded **tomorrow** in Chicago
+time, not on the fixed day `2026-11-16` (now in the past, so read-only, D-98) and not on "today" (`e2e/design.spec.ts`
+plans today). On that branch the whole Playwright suite passed in the run's cloud sandbox (Postgres 16, D-107); CI on its PR is the record.
+"Not yet clicked through by Shane" means no test covers it and no person has checked it by hand either.
 
 ## Start it
 
@@ -36,7 +39,8 @@ npm run dev                                              # http://localhost:7800
 ```
 
 `seed:dispatch` creates the fixed day 2026-11-16 plus yesterday (finished, with recorded times), today and tomorrow in
-America/Chicago (D-58). Optional: `ANTHROPIC_API_KEY` in `.env.local` makes Claude write the ETA drafts; without it
+America/Chicago (D-58). Acme's today and tomorrow are unplanned; Globex's today arrives planned with a pin, a job not
+placed and two unsent ETA drafts (D-100). Past days are read-only except statuses (D-98). Optional: `ANTHROPIC_API_KEY` in `.env.local` makes Claude write the ETA drafts; without it
 every draft uses the fixed template (D-06, D-50).
 
 ## The stops
@@ -45,9 +49,9 @@ every draft uses the fixed template (D-06, D-50).
    Verified by `e2e/demo.spec.ts` › "demo sign-in lands a seeded owner in their org".
 2. **The dispatcher's board.** **Dispatch** opens on today: 24 jobs and 6 technicians, with skills, shifts and lunch
    windows. Verified by `e2e/dispatch.spec.ts` › "dispatcher pins a job and plans the demo day" (24 jobs, 6 technicians,
-   on 2026-11-16).
+   on the seeded tomorrow, which has the same jobs as today).
 3. **Pin a job.** In the Jobs table, pin `J10` to **Tahlequah One**. Verified by the same test, which pins `J02` on
-   2026-11-16; the README's `J10`-on-today suggestion itself is not tested.
+   the seeded tomorrow; the README's `J10`-on-today suggestion itself is not tested.
 4. **Plan the day.** Press **Plan the day**: one timeline per technician, a stops table under each, on-time %, drive
    minutes and utilization; the pin holds. Verified by the same test ("Plan saved: 24 stops, 0 unassigned", the pin on
    Tahlequah One's route).
@@ -61,8 +65,11 @@ every draft uses the fixed template (D-06, D-50).
    `e2e/dispatch.spec.ts` › "a technician works their day at phone width" and `e2e/design.spec.ts` › "the technician's
    day and stop page at 390 px: the current stop is the big card; axe clean".
 8. **Record the morning.** As the dispatcher, open each stop that should have started by 10:40 and press **On site** /
-   **Done** (an unmarked stop counts as not started, D-40). Verified by `e2e/dispatch.spec.ts` › "the emergency at 10:40
-   lands with pins and started work intact (TR-03)" (its first half).
+   **Done** (an unmarked stop counts as not started, D-40). A re-plan with any stop due before its time still unmarked
+   is refused and names those stops, unless **Re-plan them anyway** is ticked (D-97); a mistaken tap can be taken back
+   one step with the dispatcher's **Reopen** (D-99). Verified by `e2e/dispatch.spec.ts` › "the emergency at 10:40
+   lands with pins and started work intact (TR-03)" (its first half, including the refusal); the checkbox and Reopen
+   by `tests/truckroll/dispatch-actions.test.ts` and `tests/truckroll/job-status.test.ts`.
 9. **10:40, a no-heat call.** **Emergency insert**: re-plan from `10:40`, job `E1040`, latitude `35.765`, longitude
    `-95.345`, skill `repair`, **Add emergency and re-plan**. Started work and pins stay put; the emergency goes on a
    route. Verified by the same test (TR-03).
@@ -82,14 +89,18 @@ every draft uses the fixed template (D-06, D-50).
 14. **Metrics for the day.** **Metrics for …**: the current plan's numbers and both saved plans (Plan the day, the
     10:40 re-plan). Verified by `e2e/dispatch.spec.ts` › "the metrics page shows the day's plans and plan vs actual".
 15. **Yesterday, plan vs actual.** Change the day to yesterday: arrived in window, start against plan, length against
-    estimate, 23 done and one stop that couldn't be completed. Verified by the same test (its yesterday half, which
-    runs unless yesterday is 2026-11-16).
+    estimate, 23 done and one stop that couldn't be completed. The board for yesterday is read-only except statuses
+    (D-98). Verified by the same test (its yesterday half) and `e2e/dispatch.spec.ts` › "a finished day's board offers
+    no plan, re-plan, pin, new job or ETA buttons".
 16. **A technician can't reach the dispatcher's pages.** As `member@acme.demo.test`, the metrics and board URLs send
     you to My day. Verified by `e2e/dispatch.spec.ts` › "a technician can't open the metrics page or approve texts".
-17. **Two shops.** Sign in as `admin@globex.demo.test`: Globex is a separate shop and sees none of Acme's data.
-    Partly verified: Globex's owner pages render by `e2e/security-pages.spec.ts` › "settings pages render for the
-    Globex Labs demo owner", and cross-org access is refused by the foundation's invariant harness
-    (`tests/invariants/`, INV-01 to INV-04); Globex's dispatch board itself is not yet clicked through by Shane.
+17. **Two shops.** Sign in as `admin@globex.demo.test`: Globex is a separate shop and sees none of Acme's data. Its
+    today arrives planned (D-100): J3 pinned to Tech Repair at #2, J5 under **Not placed** (`no-window-fit`: no
+    technician can reach it inside its 08:00–08:20 window) and two template ETA drafts, unsent. Partly verified:
+    Globex's owner pages render by `e2e/security-pages.spec.ts` › "settings pages render for the Globex Labs demo
+    owner", cross-org access is refused by the foundation's invariant harness (`tests/invariants/`, INV-01 to INV-04),
+    and the seeded states are checked in the database by `tests/truckroll/seed-demo.test.ts` › "DF-1: …"; Globex's
+    dispatch board itself is not yet clicked through by Shane.
 18. **Phone width everywhere.** Board, metrics and shop home at 390 px with no sideways scroll, axe clean. Verified by
     `e2e/design.spec.ts` › "the board, metrics and home at 390 px: no sideways page scroll, axe clean".
 

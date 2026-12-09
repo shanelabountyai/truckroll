@@ -13,6 +13,38 @@
 - **Then:** redeploy both projects → `vercel domains add truckroll.labintelligence.co truckroll` (refused while the
   latest production build is red) → Cloudflare `A truckroll 76.76.21.21`, DNS-only → smoke checks 9.1–9.6 → README address.
 
+## ▶ 2026-12-06: Dec 6 decisions (branch `decisions/2026-12-06`, one draft PR, **not deployed**, merge after the live gate)
+Shane chose these in chat on 2026-12-06; this unattended run built them with tests. Decisions D-97 to D-101, judgment
+calls D-102 to D-106, gate D-107, review D-108. **Touches the deploy path in one file only: `src/lib/dispatch/demo-seed.ts`**
+(`git diff --stat 238cf2c -- docs/DEPLOY.md vercel.json scripts src/proxy.ts src/lib/demo-access.ts src/app/demo-reset.ts
+src/app/cron-jobs.ts src/app/api prisma .env.example src/core src/modules solver fixtures` prints nothing).
+- **UX-M2 (a), D-97:** a re-plan (and Emergency insert, before it adds the job) is refused while stops of the current
+  plan due to start before the re-plan time are still `scheduled`, naming them; a "Re-plan them anyway" checkbox goes on.
+- **UX-S9 (b), D-98:** days before today in Chicago are read-only for plans, jobs (and the job's phone), pins, re-plans,
+  emergency inserts and ETA drafts/texts (one guard, `src/lib/dispatch/past-days.ts`); statuses and Reopen stay allowed.
+  The board hides those forms on a past day and says why.
+- **UX-S11 (b), D-99:** dispatcher-only **Reopen** on the stop page, one step back, audited as `dispatch.job_status`
+  with `reopen: true`; refused (and not offered) once a plan was saved after the status (D-104); never back to a
+  skipped status (D-108).
+- **DF-1 (b), D-100:** Globex's today arrives planned: J3 pinned at #2, J5 Not placed (`no-window-fit`), 2 unsent
+  template ETA drafts. Acme's days unchanged; the nightly reset runs the same `seedDispatch` (tested against Postgres).
+- **D-93's item, D-101:** `sendApprovedEta` sends only on an approval for the draft's phone while the job still has that
+  phone; otherwise it asks for a fresh approval. No schema change (the approval already stored the phone).
+- **Tests moved off the past (D-102):** DB tests write on `TEST_DAY` 2099-11-16; `e2e/dispatch.spec.ts` runs on the
+  seed's tomorrow. No assertion removed or loosened.
+- **Gate here (D-107), exit codes, main `238cf2c` → branch:** `npm ci` 0 (D-12 stub, env only); lint 0 (1 old warning);
+  typecheck 0; vitest 0, 69 files, 793 → 829 passed, 25 skipped; Playwright 0, 27 → 28 passed; build 0 (CI placeholder
+  env); solver pytest 0, 145 passed. Postgres 16.15 with the `psql` migration stand-in; CI on the PR is the gate for
+  Postgres 17 and the real Prisma CLI.
+- **Review (D-108):** 2 must-fix (Reopen to a skipped status; an unbacked DEMO.md claim), both fixed; 5 should-fix, 3
+  fixed, rest listed in D-108.
+- **Not verified:** Postgres 17 / real `migrate deploy` (CI); anything on Vercel or Neon; Globex's board clicked through
+  by a person; screen readers.
+- **You:** (1) do the live gate on Mon 2026-12-07 from `main` as it is; (2) then review and merge the PR (it changes what
+  the nightly reset seeds for Globex's today); (3) `docs/DEPLOY.md` step 5 / 9.4 still say today is "to plan" for both
+  shops: after the merge Globex's line says "planned (…)" (D-106); (4) the fixed day 2026-11-16 is now read-only, so
+  run the README demo on today.
+
 ## ▶ 2026-12-05: PR #14 pre-merge review (branch `design/leftovers`, draft, **not deployed**, Shane merges)
 Shane chose an independent pre-merge review in chat at about 11:45 AM CT. Judgment calls: D-95, D-96. Docs only: no code changed.
 - **Review of `db8ac25`:** a fresh agent: **0 must-fix**, 6 should-fix (doc figures, missing tests), 3 notes (D-96).

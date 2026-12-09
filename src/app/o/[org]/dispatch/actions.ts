@@ -11,8 +11,9 @@ import { ETA_EDIT_MAX_CHARS } from '@/lib/dispatch/eta';
 import { etaModelFromEnv } from '@/lib/dispatch/eta-llm';
 import { approveAndSend, discardEtaText, draftEtaTexts, editEtaText } from '@/lib/dispatch/eta-store';
 import { DISPATCH } from '@/lib/dispatch/roles';
-import { buildProblem, currentPlan, loadReplan, lockDispatch, pinConflictMessage, replanPinMessage, savePlanIfValid, saveReplanIfValid, startedJobs } from '@/lib/dispatch/plan-store';
-import { ACTIVE, NEXT_STATUS as NEXT, STATUS_LABEL, type JobStatus } from '@/lib/dispatch/replan';
+import { refusePastDay } from '@/lib/dispatch/past-days';
+import { buildProblem, currentPlan, loadReplan, lockDispatch, pinConflictMessage, replanPinMessage, savePlanIfValid, saveReplanIfValid, startedJobs, unmarkedBefore } from '@/lib/dispatch/plan-store';
+import { ACTIVE, NEXT_STATUS as NEXT, reopenTarget, STATUS_LABEL, statusRecordedAt, type JobStatus } from '@/lib/dispatch/replan';
 import { isDispatcher } from '@/lib/dispatch/roles';
 import { solveProblem, SolverUnavailable } from '@/lib/dispatch/solver-client';
 import { DATE_RE, dayOf, hhmm, isoDay, isRealDay, parseHHMM } from '@/lib/dispatch/time';
@@ -20,6 +21,8 @@ import { DATE_RE, dayOf, hhmm, isoDay, isRealDay, parseHHMM } from '@/lib/dispat
 // The dispatcher board's writes (PRD §3, Phase 2). Dispatcher = owner or admin (D-25). Every id is a ref() so the
 // INV-01..04 harness drives these with cross-org ids; a tech or job outside the org is notFound, like a missing one.
 // Every write takes the org's dispatch lock first, so a plan is never saved over a day another write is changing (D-28).
+// UX-S9 (D-98): every write tied to a day refuses a past day (refusePastDay), except status changes (setJobStatus,
+// reopenJob), which a dispatcher may still record the next morning.
 
 const board = (ctx: OrgCtx, date?: string) => `/o/${ctx.slug}/dispatch${date ? `?date=${date}` : ''}`;
 const date = z.string().trim().regex(DATE_RE, 'Pick a date.').refine(isRealDay, 'Pick a real date.');
@@ -53,6 +56,7 @@ export const addJob = orgAction(
     customerPhone: phone,
   }),
   async (ctx, { customerPhone, ...i }) => {
+    refusePastDay(i.date);
     if (i.windowEnd < i.windowStart) throw new Refused('The window ends before it starts.');
     await withOrg(ctx, async (tx) => {
       await lockDispatch(tx, ctx.orgId);
@@ -80,6 +84,7 @@ export const editJobPhone = orgAction(
       await lockDispatch(tx, ctx.orgId); // the same lock approveAndSend takes, so a send never reads a half-changed phone
       const job = await tx.job.findFirst({ where: { ...inOrg(ctx), id: i.id }, select: { id: true, date: true, customerPhone: true } });
       if (!job) notFound();
+      refusePastDay(isoDay(job.date));
       const next = i.customerPhone || null;
       if (next !== job.customerPhone) {
         await tx.job.update({ where: { id: job.id }, data: { customerPhone: next } });
@@ -137,6 +142,7 @@ export const pinJob = orgAction(
         tx.technician.findFirst({ where: { ...inOrg(ctx), id: i.techId }, select: { id: true, skills: true, name: true } }),
       ]);
       if (!job || !tech) notFound();
+      refusePastDay(isoDay(job.date));
       if (job.status !== 'unscheduled' && job.status !== 'scheduled') throw new Refused('That job is already underway.');
       if (!tech.skills.includes(job.skill)) throw new Refused(`${tech.name} doesn't have the ${job.skill} skill job ${job.ref} needs.`);
       await tx.job.update({ where: { id: job.id }, data: { pinTechId: tech.id, pinPosition: i.position || null } });
@@ -152,6 +158,7 @@ export const unpinJob = orgAction(DISPATCH, z.object({ id: ref('job') }), async 
     await lockDispatch(tx, ctx.orgId);
     const job = await tx.job.findFirst({ where: { ...inOrg(ctx), id: i.id }, select: { id: true, date: true } });
     if (!job) notFound();
+    refusePastDay(isoDay(job.date));
     await tx.job.update({ where: { id: job.id }, data: { pinTechId: null, pinPosition: null } });
     await audit(ctx, 'dispatch.job_unpinned', { targetType: 'job', targetId: job.id }, tx);
     return job.date.toISOString().slice(0, 10);
@@ -164,6 +171,7 @@ export const unpinJob = orgAction(DISPATCH, z.object({ id: ref('job') }), async 
  * save. The problem is rebuilt inside the write transaction; if the day changed while the solver ran, nothing is saved.
  */
 export const planDay = orgAction(DISPATCH, z.object({ date }), async (ctx, { date: d }) => {
+  refusePastDay(d);
   const { problem, pins } = await withOrg(
     ctx,
     async (tx) => {
@@ -199,14 +207,36 @@ export const planDay = orgAction(DISPATCH, z.object({ date }), async (ctx, { dat
 // ---------- Phase 3: mid-day re-plan, emergency insert, technician statuses ----------
 
 const asOfField = clock('Re-plan time');
+// UX-M2 (D-97): the "Re-plan them anyway" checkbox. A form sends "on" when ticked and nothing when not.
+const tick = z.union([z.boolean(), z.enum(['on', 'true', '1', ''])]).optional().transform((v) => v === true || v === 'on' || v === 'true' || v === '1');
+
+/** UX-M2 (D-97): the refusal when stops due before the re-plan time are unmarked. Null when there are none. */
+function unmarkedMessage(refs: string[], asOf: number): string | null {
+  if (!refs.length) return null;
+  const one = refs.length === 1;
+  return `${one ? 'Job' : 'Jobs'} ${refs.join(', ')} ${one ? 'was' : 'were'} due to start before ${hhmm(asOf)} and nobody marked ${one ? 'it' : 'them'}. A re-plan counts an unmarked stop as not started and plans it again. Mark ${one ? 'it' : 'them'} on ${one ? 'its stop page' : 'their stop pages'} (On site, Done), or tick “Re-plan them anyway”. Nothing was saved.`;
+}
 
 /**
  * The re-plan itself (PRD §3 "Re-plan", TR-03): open work only, techs starting where their statuses put them, started
  * jobs and pins kept. Same shape as planDay: read → solver (outside any transaction) → re-read under the dispatch lock
  * and refuse if anything changed (D-28) → checkPlan + checkReplan → save. Throws Refused with the dispatcher's message.
  */
-async function replan(ctx: OrgCtx, d: string, asOf: number): Promise<{ emergencies: { placed: string[]; unplaced: string[] } }> {
-  const state = await withOrg(ctx, (tx) => loadReplan(tx, ctx.orgId, d, asOf), { atomic: false });
+async function replan(ctx: OrgCtx, d: string, asOf: number, anyway: boolean): Promise<{ emergencies: { placed: string[]; unplaced: string[] } }> {
+  refusePastDay(d);
+  const { state, unmarked } = await withOrg(
+    ctx,
+    async (tx) => {
+      const state = await loadReplan(tx, ctx.orgId, d, asOf);
+      return { state, unmarked: anyway ? [] : await unmarkedBefore(tx, ctx.orgId, state.basePlanId, asOf) };
+    },
+    { atomic: false },
+  );
+  // UX-M2 (D-97): stops due before the cut-off that nobody marked would be re-planned as not started (D-40). Refuse
+  // and name them, unless the dispatcher ticked "Re-plan them anyway". A status changed after this read is caught by
+  // the re-read below (the statuses are part of `input`).
+  const why = unmarkedMessage(unmarked, asOf);
+  if (why) throw new Refused(why);
   const pins = replanPinMessage(state); // D-37/D-43: the same pin-conflict message Plan the day gives, before any solve
   if (pins) throw new Refused(pins);
   let output: unknown;
@@ -230,8 +260,8 @@ async function replan(ctx: OrgCtx, d: string, asOf: number): Promise<{ emergenci
 
 const replanned = (ctx: OrgCtx, d: string, asOf: number) => `${board(ctx, d)}&replanned=${hhmm(asOf).replace(':', '')}`;
 
-export const replanDay = orgAction(DISPATCH, z.object({ date, asOf: asOfField }), async (ctx, { date: d, asOf }) => {
-  await replan(ctx, d, asOf);
+export const replanDay = orgAction(DISPATCH, z.object({ date, asOf: asOfField, anyway: tick }), async (ctx, { date: d, asOf, anyway }) => {
+  await replan(ctx, d, asOf, anyway);
   redirect(replanned(ctx, d, asOf));
 });
 
@@ -253,9 +283,24 @@ export const insertEmergency = orgAction(
     durationMin: num('Duration', 1, 720).int('Duration is whole minutes.'),
     skill: z.enum(SKILLS, { message: 'Pick a skill.' }),
     customerPhone: phone,
+    anyway: tick,
   }),
-  async (ctx, { asOf, customerPhone, ...i }) => {
+  async (ctx, { asOf, customerPhone, anyway, ...i }) => {
+    refusePastDay(i.date);
     if (i.windowEnd < asOf) throw new Refused('The window ends before the re-plan time.');
+    // UX-M2 (D-97): the unmarked-stops check runs before the job is added too, so a refusal leaves nothing behind
+    // (the re-plan below checks again, under its own read).
+    if (!anyway) {
+      const why = await withOrg(
+        ctx,
+        async (tx) => {
+          const plan = await currentPlan(tx, ctx.orgId, i.date);
+          return plan ? unmarkedMessage(await unmarkedBefore(tx, ctx.orgId, plan.id, asOf), asOf) : null;
+        },
+        { atomic: false },
+      );
+      if (why) throw new Refused(`Emergency job ${i.ref} was not added. ${why}`);
+    }
     await withOrg(ctx, async (tx) => {
       await lockDispatch(tx, ctx.orgId);
       if (!(await currentPlan(tx, ctx.orgId, i.date))) throw new Refused('There is no plan for this day yet. Plan the day first, then insert the emergency.');
@@ -265,7 +310,7 @@ export const insertEmergency = orgAction(
       await audit(ctx, 'dispatch.job_created', { targetType: 'job', targetId: j.id, data: { ref: i.ref, date: i.date, emergency: true, asOf: hhmm(asOf) } }, tx);
     });
     try {
-      await replan(ctx, i.date, asOf);
+      await replan(ctx, i.date, asOf, anyway);
     } catch (e) {
       if (e instanceof Refused) throw new Refused(`Emergency job ${i.ref} was added, but the re-plan didn’t go through: ${e.message}`);
       throw e;
@@ -326,6 +371,59 @@ export const setJobStatus = orgAction(
     if (i.back === 'stop') redirect(`${base}/stops/${where.stopId}`);
     if (i.back === 'board') redirect(`${base}?date=${where.day}`);
     redirect(`${base}/my-day?date=${where.day}`);
+  },
+);
+
+/**
+ * UX-S11 (D-99): the dispatcher's "Reopen", one step back (REOPEN: done → on site, on site → en route, en route →
+ * scheduled, can't complete → on site; never to a status that was skipped, reopenTarget, D-108). Dispatchers only; the job must be on the day's current plan; D-44's one active
+ * job per technician holds; the time the undone step set is cleared. Audited like D-44 (`dispatch.job_status`, the
+ * dispatcher as actor, `reopen: true`). Refused once a later plan exists: a plan saved after the status was recorded
+ * (D-104) was built on that status. A status change, so a past day allows it (D-98). No technician undo.
+ */
+export const reopenJob = orgAction(
+  DISPATCH,
+  z.object({ id: ref('job'), back: z.enum(['stop', 'board']).optional() }),
+  async (ctx, i) => {
+    const where = await withOrg(ctx, async (tx) => {
+      await lockDispatch(tx, ctx.orgId);
+      const job = await tx.job.findFirst({ where: { ...inOrg(ctx), id: i.id } });
+      if (!job) notFound();
+      const day = isoDay(job.date);
+      const plan = await currentPlan(tx, ctx.orgId, day);
+      const stop = plan ? await tx.planStop.findFirst({ where: { ...inOrg(ctx), planId: plan.id, jobId: job.id }, include: { tech: { select: { id: true, name: true } } } }) : null;
+      if (!plan || !stop) throw new Refused(`Job ${job.ref} is not on the current plan, so it can’t be reopened.`);
+      const from = job.status as JobStatus;
+      const to = reopenTarget(from, job);
+      if (!to) throw new Refused(`Job ${job.ref} is ${STATUS_LABEL[from]}; there is no step back to reopen.`);
+      const at = statusRecordedAt(job);
+      if (!at) throw new Refused(`Job ${job.ref} can’t be reopened: there is no recorded time for its ${STATUS_LABEL[from]} status, so it can’t be checked against the saved plans. Re-plan around it instead.`);
+      if (plan.createdAt > at)
+        throw new Refused(`Job ${job.ref} can’t be reopened: a plan was saved after it was marked ${STATUS_LABEL[from]}, and that plan counts on it. Re-plan around it instead.`);
+      if (ACTIVE.includes(to)) {
+        const busy = await tx.planStop.findFirst({
+          where: { ...inOrg(ctx), planId: plan.id, techId: stop.tech.id, jobId: { not: job.id }, job: { status: { in: [...ACTIVE] } } },
+          include: { job: { select: { ref: true, status: true } } },
+        });
+        if (busy) throw new Refused(`${stop.tech.name} is already ${STATUS_LABEL[busy.job.status as JobStatus]} for job ${busy.job.ref}, so job ${job.ref} can’t go back to ${STATUS_LABEL[to]}.`);
+      }
+      await tx.job.update({
+        where: { id: job.id },
+        data: {
+          status: to,
+          // Every time later than the status gone back to is cleared (the undone step, and nothing a skipped step set).
+          doneAt: null,
+          ...(to === 'scheduled' || to === 'en_route' ? { onSiteAt: null } : {}),
+          ...(to === 'scheduled' ? { enRouteAt: null } : {}),
+          ...(from === 'cant_complete' ? { statusNote: null } : {}),
+        },
+      });
+      await audit(ctx, 'dispatch.job_status', { targetType: 'job', targetId: job.id, data: { from, to, techId: stop.tech.id, by: 'dispatcher', reopen: true } }, tx);
+      return { day, stopId: stop.id };
+    });
+    const base = `/o/${ctx.slug}/dispatch`;
+    if (i.back === 'board') redirect(`${base}?date=${where.day}`);
+    redirect(`${base}/stops/${where.stopId}`);
   },
 );
 

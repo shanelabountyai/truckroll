@@ -5,6 +5,7 @@ import { withOrg } from '@/core/db/rls';
 import { ActionForm } from '@/core/ui/action-form';
 import type { JobStatus } from '@/lib/dispatch/replan';
 import { isDispatcher } from '@/lib/dispatch/roles';
+import { PAST_DAY_RULE, isPastDay } from '@/lib/dispatch/past-days';
 import { isoDay } from '@/lib/dispatch/time';
 import { C, btn, field, input } from '@/app/ui/theme';
 import { editJobPhone } from '../../actions';
@@ -37,6 +38,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   const back = (await searchParams).from === 'eta' ? 'eta' : 'jobs';
   const day = isoDay(job.date);
   const boardHref = `/o/${ctx.slug}/dispatch?date=${day}#${back}`;
+  const past = isPastDay(day); // UX-S9 (D-98): a finished day's job is shown, not edited
   return (
     <main style={{ maxWidth: 480, margin: '0 auto', padding: 0, fontSize: 16 }}>
       <div style={{ background: C.card, color: C.ink, borderBottom: `1px solid ${C.cardEdge}`, padding: '4px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
@@ -62,6 +64,12 @@ export default async function JobPage({ params, searchParams }: { params: Promis
         </section>
         <section aria-labelledby="phone-h" style={{ background: C.card, border: `1px solid ${C.cardEdge}`, borderRadius: 12, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
           <h2 id="phone-h" style={{ margin: 0, fontSize: 17 }}>Customer phone</h2>
+          {past ? (
+            <p style={{ margin: 0, fontSize: 14, color: C.text2 }}>
+              {job.customerPhone ? `${job.customerPhone}.` : 'No phone number.'} This day is over. {PAST_DAY_RULE}
+            </p>
+          ) : (
+          <>
           <p style={{ margin: 0, fontSize: 14, color: C.text2 }}>
             {job.customerPhone ? `Now: ${job.customerPhone}.` : 'No phone number yet, so this job’s ETA text can’t be sent.'} Unsent ETA drafts for this job take the number you save; texts already sent keep theirs. Leave it empty to remove the number.
           </p>
@@ -75,6 +83,8 @@ export default async function JobPage({ params, searchParams }: { params: Promis
               <button type="submit" style={btn.primary}>Save phone</button>
             </div>
           </ActionForm>
+          </>
+          )}
         </section>
       </div>
     </main>
