@@ -1,5 +1,15 @@
 # NEXT
 
+## ▶ 2026-12-14: Closure pass after launch (D-110)
+- **Done:** RELEASE_NOTES "Deployed — 2026-12-14" entry (live checks, closure table); DEPLOY.md and DEMO.md headers say
+  deployed; cost review D-110 (Vercel $0.099 app + $0.046 solver for Dec 1–14, builds 98%; Neon 351 s compute).
+- **Re-checked live at closure:** 401s without the password, 200s with it, `/api/health` `{"ok":true}`.
+- **Open, in order:** (1) **Shane:** the morning of 2026-12-15, runtime log `cron.done` with `demoReset` (Vercel →
+  truckroll → Logs, filter `cron.done`); (2) **Shane:** Neon `truckroll` max autoscaling 8 → 1 CU (D-110, optional);
+  (3) the exec brief and the two LinkedIn drafts still say "not deployed": refresh the brief in place, and move the
+  drafts into the Ledger (they live only in `docs/LINKEDIN_DRAFTS.md`); (4) README `?date=2026-11-16` hint when PR #15
+  merges.
+
 ## ▶ 2026-12-14: Truckroll is live at https://truckroll.labintelligence.co (behind the shared password); smoke checks 9.1–9.6 all pass
 - **Decided (Shane, 2026-12-08):** address `truckroll.labintelligence.co`, Cloudflare `A truckroll 76.76.21.21` DNS-only.
   Neon owner password reset 2026-12-14 (the old one was printed into a session transcript); old value checked gone.

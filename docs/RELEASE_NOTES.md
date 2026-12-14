@@ -1,5 +1,38 @@
 # Release notes
 
+## Deployed — 2026-12-14
+
+Truckroll is live at **https://truckroll.labintelligence.co**, behind a shared password (HTTP Basic, any username;
+the value is `DEMO_ACCESS_PASSWORD`, never printed). Still synthetic data only: two made-up shops, fictional
+918-555-01xx numbers, no real SMS or email, no paid maps, no Claude key (ETA texts use the template, D-85).
+
+| Piece | Where |
+|---|---|
+| App | Vercel project `truckroll`, deploys on push (the two doc-only pushes after launch were canceled by the ignore step, as intended), daily cron `0 6 * * *` |
+| Route solver | Vercel project `truckroll-solver` (OR-Tools, Python), token-protected |
+| Database | Neon project `truckroll` (`floral-wind-34342748`), Postgres 17, us-east-1 |
+| DNS | Cloudflare `A truckroll 76.76.21.21`, DNS-only |
+
+### Verified
+
+- **2026-12-14, the launch checks (DEPLOY.md step 9):** 9.1 to 9.6 all passed; details in `NEXT.md`. 9.5 was Shane by
+  hand; 9.6 a Playwright run of README demo steps 1–8 against the live address, 6/6.
+- **2026-12-14, re-checked at closure:** without the password `/`, `/api/health`, `/demo` and `/api/cron` answer 401;
+  with it `/`, `/demo` 200 and `/api/health` 200 `{"ok":true}`; an unknown org `/o/nope/dispatch` answers 307 (redirect,
+  not a page). The solver was not re-checked at closure (9.1 passed earlier the same day).
+- **Not verified yet:** the first scheduled cron run (`cron.done` with `demoReset` in the runtime log, the morning of
+  2026-12-15).
+
+### Closure items
+
+| Item | Where | State |
+|---|---|---|
+| Demo walk-through | `docs/DEMO.md` | Header updated to the live address; the stops are unchanged from the pack (D-77) |
+| Cost review | `docs/truckroll/DECISIONS.md` D-110 | Measured: $0.15 of Vercel for 2026-12-01 to 12-14, 351 s Neon compute; one recommendation (Neon max CU 8 → 1) for Shane |
+| Exec brief | [Truckroll in Brief](https://claude.ai/artifact/BQK2vDLSmEgLCGix4d97bo) | From the pack, still says not deployed: not updated in this pass |
+| LinkedIn drafts | `docs/LINKEDIN_DRAFTS.md` | From the pack, still say not deployed: not updated in this pass |
+| Deploy recipe | `docs/DEPLOY.md` | Header now says deployed; the steps kept as the rebuild recipe |
+
 ## Not deployed — portfolio pack 2026-11-24
 
 Truckroll has never been deployed: there is no hosting, no production database and no live URL. It runs on a laptop

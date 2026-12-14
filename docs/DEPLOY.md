@@ -1,6 +1,7 @@
 # DEPLOY — Truckroll on Vercel + Neon
 
-**Not deployed.** This file is the order of work for Shane to put Truckroll on a public URL for the live gate
+**Deployed 2026-12-14** at https://truckroll.labintelligence.co, behind the shared password; step 9's checks passed
+(see `docs/RELEASE_NOTES.md`). Below is the order of work that got it there, kept as the rebuild recipe. This file was the order of work for Shane to put Truckroll on a public URL for the live gate
 (Mon 2026-12-07). It was written by an unattended cloud run on 2026-12-02 that prepared the code and config and did
 **not** create any project, database, domain or variable. Every step that touches Vercel or Neon is yours and is
 marked **You:**. Decisions behind it: D-81 to D-86 in `docs/truckroll/DECISIONS.md`.

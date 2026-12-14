@@ -1,6 +1,7 @@
 # Truckroll demo walk-through
 
-**Not deployed.** Truckroll runs on a laptop against synthetic data only: two made-up shops around Muskogee and
+**Deployed 2026-12-14** at https://truckroll.labintelligence.co behind the shared password (`DEMO_ACCESS_PASSWORD`, any
+username); the stops below also run on a laptop. Synthetic data only: two made-up shops around Muskogee and
 Tahlequah, Oklahoma, invented customers, fictional 918-555-01xx numbers. No real SMS is ever sent; an approved text
 lands in the app's captured-message store. Written 2026-11-24 from `main` at `aa4897e`.
 
