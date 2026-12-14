@@ -1,17 +1,18 @@
 # NEXT
 
-## ▶ 2026-12-08: live deploy, DEPLOY.md step 6 in progress (PR #14 merged; #15, #16, #17 still open drafts)
-- **Done, checked:** Neon migrated 27/27, seeded (Org 2, User 6, Job 112), `rolbypassrls` = `t`. Vercel builds from `main`.
-- **Decided (Shane, 2026-12-08):** the app lives at `https://truckroll.labintelligence.co` (like callboard and gavel).
-  `.env.hosted` `APP_URL` corrected to it; it held a Neon connection string with the password, which was then
-  printed in a session transcript, so **the Neon owner password gets reset**.
-- **Set in Vercel `truckroll` (Production):** `APP_URL`, `EMAIL_ENABLED=0`, `SMS_ENABLED=0`, `DEMO_MODE=1`,
-  `TRUCKROLL_DEMO_RESET=1`, `SOLVER_URL=https://truckroll-solver-shanelabountyai-8212s-projects.vercel.app`.
-- **Shane, secrets:** (1) Neon: reset the owner password, paste the new strings into `.env.hosted` `DATABASE_URL`/`DIRECT_URL`;
-  (2) `vercel env add <NAME> production` for `DATABASE_URL` (pooled), `AUTH_SECRET` (same as `.env.hosted`),
-  `DEMO_ACCESS_PASSWORD`, `CRON_SECRET`, `SOLVER_TOKEN`; the same `SOLVER_TOKEN` in `truckroll-solver`.
-- **Then:** redeploy both projects → `vercel domains add truckroll.labintelligence.co truckroll` (refused while the
-  latest production build is red) → Cloudflare `A truckroll 76.76.21.21`, DNS-only → smoke checks 9.1–9.6 → README address.
+## ▶ 2026-12-14: Truckroll is live at https://truckroll.labintelligence.co (behind the shared password); 9.5 click and 9.6 walk left
+- **Decided (Shane, 2026-12-08):** address `truckroll.labintelligence.co`, Cloudflare `A truckroll 76.76.21.21` DNS-only.
+  Neon owner password reset 2026-12-14 (the old one was printed into a session transcript); old value checked gone.
+- **Vercel `truckroll` (Production):** `APP_URL`, `EMAIL_ENABLED=0`, `SMS_ENABLED=0`, `DEMO_MODE=1`, `TRUCKROLL_DEMO_RESET=1`,
+  `SOLVER_URL`, and from `.env.hosted` (never printed) `DATABASE_URL` (pooled), `AUTH_SECRET`, `DEMO_ACCESS_PASSWORD`,
+  `CRON_SECRET`, `SOLVER_TOKEN`. **`truckroll-solver`:** `SOLVER_TOKEN` (replaced, so it matches the app's). No `ANTHROPIC_API_KEY`.
+- **Smoke checks passed (2026-12-14):** 9.1 solver `/health` ok, `/solve` 401 without a token and 422 with it (past auth);
+  9.2 app 401 `Basic` without the password, 200 with it; 9.3 `/api/health` ok; 9.4 `/api/cron` 401 without the secret,
+  and with it `demoReset.ran` for both shops (Acme 24 jobs, Globex 4); `/demo` lists the six accounts; domain cert issued.
+- **Found:** the solver's three canceled deploys were correct skips (no `solver/` change); its live build was 11 days old.
+- **Shane:** (1) 9.5: `/demo` → `admin@acme.demo.test` → Acme → Dispatch → **Plan the day** → "Plan saved: 24 stops"
+  (the first app→solver call); (2) 9.6: README demo steps 1–8; (3) then step 8: README "Demo" section gets the address.
+  Next morning: runtime log `cron.done` with `demoReset` (step 10). Then closure: cost review, RELEASE_NOTES entry.
 
 ## ▶ 2026-12-05: PR #14 pre-merge review (branch `design/leftovers`, draft, **not deployed**, Shane merges)
 Shane chose an independent pre-merge review in chat at about 11:45 AM CT. Judgment calls: D-95, D-96. Docs only: no code changed.
