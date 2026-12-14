@@ -1,6 +1,6 @@
 # NEXT
 
-## ▶ 2026-12-14: Truckroll is live at https://truckroll.labintelligence.co (behind the shared password); 9.5 click and 9.6 walk left
+## ▶ 2026-12-14: Truckroll is live at https://truckroll.labintelligence.co (behind the shared password); smoke checks 9.1–9.6 all pass
 - **Decided (Shane, 2026-12-08):** address `truckroll.labintelligence.co`, Cloudflare `A truckroll 76.76.21.21` DNS-only.
   Neon owner password reset 2026-12-14 (the old one was printed into a session transcript); old value checked gone.
 - **Vercel `truckroll` (Production):** `APP_URL`, `EMAIL_ENABLED=0`, `SMS_ENABLED=0`, `DEMO_MODE=1`, `TRUCKROLL_DEMO_RESET=1`,
@@ -10,9 +10,15 @@
   9.2 app 401 `Basic` without the password, 200 with it; 9.3 `/api/health` ok; 9.4 `/api/cron` 401 without the secret,
   and with it `demoReset.ran` for both shops (Acme 24 jobs, Globex 4); `/demo` lists the six accounts; domain cert issued.
 - **Found:** the solver's three canceled deploys were correct skips (no `solver/` change); its live build was 11 days old.
-- **Shane:** (1) 9.5: `/demo` → `admin@acme.demo.test` → Acme → Dispatch → **Plan the day** → "Plan saved: 24 stops"
-  (the first app→solver call); (2) 9.6: README demo steps 1–8; (3) then step 8: README "Demo" section gets the address.
-  Next morning: runtime log `cron.done` with `demoReset` (step 10). Then closure: cost review, RELEASE_NOTES entry.
+- **9.5 (Shane, by hand) passed; 9.6 passed:** a UI-only Playwright run of README steps 1–8 against the live address on
+  2026-12-15 (the seed's tomorrow, so today's plan stayed), 6/6 in 29 s: pin J10 + plan (24 stops), technician phone at
+  390 px + another tech's stop 404, morning marked + 10:40 emergency re-plan (pin and started work unchanged), ETA
+  draft/refused edit/kept edit/approve/approve all, metrics (2 plans; yesterday Done 23), Globex can't open Acme.
+  The spec lived in the session scratchpad, not the repo (`e2e/dispatch.spec.ts` reseeds a local DB, so it can't).
+- **README:** "Not deployed" replaced by the address (DEPLOY step 8).
+- **Next:** (1) step 10: next morning, runtime log `cron.done` with `demoReset`; (2) the README's `?date=2026-11-16` hint
+  goes stale when PR #15 (D-98, past days read-only) merges; (3) RELEASE_NOTES and DEPLOY.md still say not deployed
+  (five-lens #2); (4) closure: cost review (daily cron, Neon compute, auto-deploys), RELEASE_NOTES entry.
 
 ## ▶ 2026-12-05: PR #14 pre-merge review (branch `design/leftovers`, draft, **not deployed**, Shane merges)
 Shane chose an independent pre-merge review in chat at about 11:45 AM CT. Judgment calls: D-95, D-96. Docs only: no code changed.

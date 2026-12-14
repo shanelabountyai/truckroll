@@ -17,9 +17,10 @@ TR-01 to TR-06 are in `tests/truckroll/`.
 
 ### Demo
 
-**Not deployed**: there is no public URL yet. The stop-by-stop walk-through, with which automated test covers each
-stop, is `docs/DEMO.md`; the steps to put it on Vercel + Neon behind a shared demo password, and the live-gate
-checklist, are `docs/DEPLOY.md`. The demo script below runs on a laptop today.
+**Live at https://truckroll.labintelligence.co**, behind a shared demo password (ask for it; it is never in this
+repository). Synthetic data only; the demo days reset nightly. The stop-by-stop walk-through, with which automated
+test covers each stop, is `docs/DEMO.md`; how it is hosted (Vercel + Neon) and the live-gate checklist are
+`docs/DEPLOY.md`. The demo script below runs on the live address or on a laptop.
 
 ### Run it locally
 
