@@ -6,9 +6,9 @@
 - **Re-checked live at closure:** 401s without the password, 200s with it, `/api/health` `{"ok":true}`.
 - **Open, in order:** (1) **Shane:** the morning of 2026-12-15, runtime log `cron.done` with `demoReset` (Vercel →
   truckroll → Logs, filter `cron.done`); (2) **Shane:** Neon `truckroll` max autoscaling 8 → 1 CU (D-110, optional);
-  (3) the exec brief and the two LinkedIn drafts still say "not deployed": refresh the brief in place, and move the
-  drafts into the Ledger (they live only in `docs/LINKEDIN_DRAFTS.md`); (4) README `?date=2026-11-16` hint when PR #15
-  merges.
+  (3) README `?date=2026-11-16` hint when PR #15 merges.
+- **Also done:** exec brief updated in place (same link); LinkedIn drafts in the Ledger as #201 (Impact) and #202 (AI).
+  The Ledger page has no "Truckroll" filter chip (its project list is in the page HTML); the cards show the id `truckroll`.
 
 ## ▶ 2026-12-14: Truckroll is live at https://truckroll.labintelligence.co (behind the shared password); smoke checks 9.1–9.6 all pass
 - **Decided (Shane, 2026-12-08):** address `truckroll.labintelligence.co`, Cloudflare `A truckroll 76.76.21.21` DNS-only.

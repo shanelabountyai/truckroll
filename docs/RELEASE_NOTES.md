@@ -29,8 +29,8 @@ the value is `DEMO_ACCESS_PASSWORD`, never printed). Still synthetic data only: 
 |---|---|---|
 | Demo walk-through | `docs/DEMO.md` | Header updated to the live address; the stops are unchanged from the pack (D-77) |
 | Cost review | `docs/truckroll/DECISIONS.md` D-110 | Measured: $0.15 of Vercel for 2026-12-01 to 12-14, 351 s Neon compute; one recommendation (Neon max CU 8 → 1) for Shane |
-| Exec brief | [Truckroll in Brief](https://claude.ai/artifact/BQK2vDLSmEgLCGix4d97bo) | From the pack, still says not deployed: not updated in this pass |
-| LinkedIn drafts | `docs/LINKEDIN_DRAFTS.md` | From the pack, still say not deployed: not updated in this pass |
+| Exec brief | [Truckroll in Brief](https://claude.ai/artifact/BQK2vDLSmEgLCGix4d97bo) | Same link, updated in place 2026-12-14: live address, measured cost (D-110), what is next |
+| LinkedIn drafts | `docs/LINKEDIN_DRAFTS.md`; [Ledger](https://claude.ai/artifact/Ai5xKScgT2sWtqXRQ1ZA8i) #201 (Impact, D-36) and #202 (AI, D-32) | Closing lines say live; queued at the end, after a MarTech post; unposted |
 | Deploy recipe | `docs/DEPLOY.md` | Header now says deployed; the steps kept as the rebuild recipe |
 
 ## Not deployed — portfolio pack 2026-11-24
