@@ -8,7 +8,8 @@
   truckroll → Logs, filter `cron.done`); (2) **Shane:** Neon `truckroll` max autoscaling 8 → 1 CU (D-110, optional);
   (3) README `?date=2026-11-16` hint when PR #15 merges.
 - **Also done:** exec brief updated in place (same link); LinkedIn drafts in the Ledger as #201 (Impact) and #202 (AI).
-  The Ledger page has no "Truckroll" filter chip (its project list is in the page HTML); the cards show the id `truckroll`.
+  Ledger page republished (version 82): Truckroll chip added, plus Uptake, Intake SLA, Onbrand, Optbook, Scorebook;
+  any project missing from its list now gets a chip named by its id.
 
 ## ▶ 2026-12-14: Truckroll is live at https://truckroll.labintelligence.co (behind the shared password); smoke checks 9.1–9.6 all pass
 - **Decided (Shane, 2026-12-08):** address `truckroll.labintelligence.co`, Cloudflare `A truckroll 76.76.21.21` DNS-only.
