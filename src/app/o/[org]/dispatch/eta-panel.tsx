@@ -28,16 +28,18 @@ const textBox = { margin: 0, fontSize: 14, background: C.page, borderRadius: 8, 
 // PRD §3 "ETA texts" on the board (Phase 4), as the "ETA texts to approve" card of docs/design/Main.dc.html: draft,
 // review, edit, approve and send. "Sent" means the captured-message store; no real SMS in v1 (D-05). Nothing is sent
 // without the dispatcher pressing Approve (TR-06).
-export function EtaPanel({ slug, date, rows, aiConfigured, flash }: { slug: string; date: string; rows: EtaRow[]; aiConfigured: boolean; flash: string | null }) {
+// UX-S9 (D-98): `readOnly` on a past day shows the drafts and sent texts without any button; the store refuses too.
+export function EtaPanel({ slug, date, rows, aiConfigured, flash, readOnly = false }: { slug: string; date: string; rows: EtaRow[]; aiConfigured: boolean; flash: string | null; readOnly?: boolean }) {
   const bind = <A extends unknown[], R>(fn: (slug: string, ...a: A) => R) => fn.bind(null, slug);
   const drafts = rows.filter((r) => r.status === 'draft');
   const sent = rows.filter((r) => r.status === 'sent');
   const sendable = drafts.filter((r) => r.phone);
   return (
     <section id="eta" aria-label="ETA texts" style={{ background: C.card, border: `1px solid ${C.cardEdge}`, borderRadius: 12, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <h2 style={{ margin: 0, fontSize: 16 }}>ETA texts to approve ({drafts.length})</h2>
+      <h2 style={{ margin: 0, fontSize: 16 }}>{readOnly ? `ETA texts (${drafts.length} unsent)` : `ETA texts to approve (${drafts.length})`}</h2>
       {flash && <p role="status" style={{ margin: 0, fontSize: 14, borderLeft: `4px solid ${C.blue}`, background: C.page, padding: '6px 10px', borderRadius: 4 }}>{flash}</p>}
-      <ActionForm action={bind(draftEtas)}>
+      {readOnly && <p style={{ margin: 0, fontSize: 13, color: C.text2 }}>This day is over, so its ETA texts can’t be drafted, edited or sent.{drafts.length ? ' Unsent drafts stay unsent.' : ''}</p>}
+      {!readOnly && <ActionForm action={bind(draftEtas)}>
         <input type="hidden" name="date" value={date} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <button type="submit" style={{ ...(rows.length ? btn.secondary : btn.primary), alignSelf: 'flex-start' }}>{rows.length ? 'Draft ETA texts again' : 'Draft ETA texts'}</button>
@@ -46,7 +48,7 @@ export function EtaPanel({ slug, date, rows, aiConfigured, flash }: { slug: stri
             Drafts are never sent until you approve them. Sending puts them in the captured-message store; no real SMS is sent.
           </small>
         </div>
-      </ActionForm>
+      </ActionForm>}
 
       {drafts.length > 0 && (
         <>
@@ -62,6 +64,7 @@ export function EtaPanel({ slug, date, rows, aiConfigured, flash }: { slug: stri
                 </div>
                 {r.fallbackReason && <p style={{ margin: 0, fontSize: 13, color: C.text2 }}>{r.fallbackReason}</p>}
                 <p role="group" style={textBox} aria-label={`ETA text for ${r.jobRef}`}>{r.body}</p>
+                {!readOnly && <>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}>
                   {r.phone ? (
                     <ActionForm action={bind(approveEtas)}>
@@ -88,10 +91,11 @@ export function EtaPanel({ slug, date, rows, aiConfigured, flash }: { slug: stri
                     <button type="submit" style={{ ...btn.secondary, marginTop: 6 }} aria-label={`Save ETA text for ${r.jobRef}`}>Save</button>
                   </ActionForm>
                 </details>
+                </>}
               </li>
             ))}
           </ul>
-          {sendable.length > 0 && (
+          {!readOnly && sendable.length > 0 && (
             <ActionForm action={bind(approveEtas)}>
               {sendable.map((r) => <input key={r.id} type="hidden" name="ids[]" value={r.id} />)}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, borderTop: `1px solid ${C.ruleSoft}`, paddingTop: 10 }}>

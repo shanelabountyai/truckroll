@@ -5,7 +5,13 @@ import pg from 'pg';
 // Truckroll Phase 2–4 gates (PRD §7): a dispatcher plans the demo day; a technician sees only their own day (TR-05);
 // the 10:40 emergency (TR-03); ETA texts sent only after approval (TR-06); the metrics page.
 // Needs the solver service: CI starts it (`uvicorn app:app --port 7801` in solver/); locally run the same first.
-const DAY = '2026-11-16';
+// The day: the demo seed's "tomorrow" in America/Chicago (Acme's 24 jobs, unplanned). It used to be the fixed day
+// 2026-11-16, which is now in the past, and a past day is read-only for plans, pins, re-plans and ETA texts (UX-S9,
+// D-98, D-102). Tomorrow is never today, so a status tapped here (stamped with the real clock) never falls on the plan's
+// day, exactly as on the fixed day; and design.spec.ts plans "today", so the two specs never share a day.
+const chicago = (offsetDays: number) =>
+  new Date(Date.parse(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date())}T00:00:00Z`) + offsetDays * 86_400_000).toISOString().slice(0, 10);
+const DAY = chicago(1);
 const SOLVER = (process.env.SOLVER_URL || 'http://127.0.0.1:7801').replace(/\/+$/, '');
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL_SYSTEM ?? process.env.DATABASE_URL, max: 1 });
 
@@ -65,6 +71,7 @@ test('a technician sees only their own day; another tech’s stop is a 404', asy
 
   await mine.getByRole('link').first().click();
   await expect(page.getByText('Muskogee One, stop 1')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Reopen/ })).toHaveCount(0); // UX-S11 (D-99): no technician undo
 
   const theirs = await db.query(
     `SELECT s.id FROM "PlanStop" s JOIN "Technician" t ON t.id = s."techId" WHERE t.name <> 'Muskogee One' AND s."planId" = (SELECT "planId" FROM "PlanStop" WHERE id = $1) LIMIT 1`,
@@ -120,6 +127,22 @@ test('the emergency at 10:40 lands with pins and started work intact (TR-03)', a
   await demoSignIn(page, 'admin@acme.demo.test');
   const base = await currentStops();
 
+  // UX-M2 (D-97): with the other technicians' morning stops still unmarked, a 10:40 re-plan is refused and names them;
+  // nothing is saved. "Re-plan them anyway" is there to go on regardless (vitest covers that path).
+  const unmarked = [...base.values()].filter((s) => s.tech !== 'Muskogee One' && s.start < AS_OF).map((s) => s.job);
+  expect(unmarked.length).toBeGreaterThan(0);
+  await page.goto(`/o/acme/dispatch?date=${DAY}`);
+  const replanForm = page.getByRole('region', { name: 'Re-plan' });
+  await replanForm.getByLabel('Re-plan from', { exact: true }).fill('10:40');
+  await expect(replanForm.getByLabel('Re-plan them anyway', { exact: true })).not.toBeChecked();
+  await replanForm.getByRole('button', { name: 'Re-plan', exact: true }).click();
+  const refusal = replanForm.getByRole('alert');
+  await expect(refusal).toContainText('were due to start before 10:40 and nobody marked them');
+  for (const job of unmarked) await expect(refusal).toContainText(job);
+  await expect(refusal).toContainText('Re-plan them anyway');
+  const plansNow = await db.query(`SELECT count(*)::int AS n FROM "DispatchPlan" p JOIN "Org" o ON o.id = p."orgId" WHERE o.slug = 'acme' AND p.date = $1`, [DAY]);
+  expect(plansNow.rows[0].n).toBe(1);
+
   // The dispatcher records the rest of the work started by 10:40 from the stop pages (other techs have no login here).
   for (const s of [...base.values()].sort((a, b) => a.tech.localeCompare(b.tech) || a.seq - b.seq)) {
     if (s.tech === 'Muskogee One' || s.start > AS_OF) continue;
@@ -130,6 +153,8 @@ test('the emergency at 10:40 lands with pins and started work intact (TR-03)', a
       await page.getByRole('button', { name: `Done: job ${s.job}` }).click();
       await expect(page.getByRole('heading', { name: new RegExp(`Job ${s.job}`) })).toContainText('done');
     }
+    // UX-S11 (D-99): the dispatcher is offered Reopen on a stop just marked (no plan saved since).
+    await expect(page.getByRole('button', { name: `Reopen: back to on site (job ${s.job})` }).or(page.getByRole('button', { name: `Reopen: back to scheduled (job ${s.job})` }))).toBeVisible();
   }
   const startedJobs = [...base.values()].filter((s) => s.start <= AS_OF).map((s) => s.job);
 
@@ -274,6 +299,22 @@ test('the metrics page shows the day’s plans and plan vs actual', async ({ pag
     await expect(page.getByLabel('Arrived in window')).toContainText('%');
     await expect(page.getByRole('table', { name: 'Stops, plan vs actual' }).locator('tbody tr')).toHaveCount(24);
   }
+});
+
+// UX-S9 (D-98): the seeded finished day (yesterday) is read-only on the board except statuses; the board says why.
+test('a finished day’s board offers no plan, re-plan, pin, new job or ETA buttons', async ({ page }) => {
+  const yesterday = chicago(-1);
+  await demoSignIn(page, 'admin@acme.demo.test');
+  await page.goto(`/o/acme/dispatch?date=${yesterday}`);
+  await expect(page.getByLabel('Finished day')).toContainText('This day is over.');
+  for (const name of ['Plan the day', 'Plan the day again', 'Re-plan', 'Add emergency and re-plan', 'Add job', 'Draft ETA texts', 'Draft ETA texts again']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Pin J/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^View phone for J/ }).first()).toBeVisible();
+  // The stop page still opens; Reopen is not offered there, because the seeded plan was saved after the seeded times
+  // (D-104, D-108): the action would refuse it.
+  await page.getByRole('region', { name: /^Route for / }).first().getByRole('link').first().click();
+  await expect(page.getByRole('heading', { name: /^Job J\d+/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Reopen: back to / })).toHaveCount(0);
 });
 
 test('a technician can’t open the metrics page or approve texts', async ({ page }) => {

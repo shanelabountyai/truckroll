@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { approveEtas, discardEta, draftEtas, editEta } from '@/app/o/[org]/dispatch/actions';
+import { approveEtas, discardEta, draftEtas, editEta, editJobPhone } from '@/app/o/[org]/dispatch/actions';
 import { audit } from '@/core/audit';
 import { AuthzError } from '@/core/authz/guards';
 import { withOrg } from '@/core/db/rls';
@@ -165,7 +165,7 @@ describe('TR-06: the send guard trusts only the audit log', () => {
 
   it('an approval of the text before it was edited → refused', async () => {
     const { ctx, t } = await ctxAndDraft();
-    await withOrg(ctx, (tx) => audit(ctx, APPROVED, { targetType: 'etaText', targetId: t.id, data: { planId: t.planId, jobId: t.jobId, bodySha256: bodySha256(t.body) } }, tx));
+    await withOrg(ctx, (tx) => audit(ctx, APPROVED, { targetType: 'etaText', targetId: t.id, data: { planId: t.planId, jobId: t.jobId, bodySha256: bodySha256(t.body), phone: t.phone } }, tx));
     await withOrg(ctx, (tx) => editEtaText(tx, ctx, t.id, `${t.body} Changed after approval.`));
     await expect(send(t.id)).rejects.toThrow(/TR-06/);
     expect(await captured()).toHaveLength(0);
@@ -175,8 +175,8 @@ describe('TR-06: the send guard trusts only the audit log', () => {
     const { ctx, t } = await ctxAndDraft();
     const other = (await drafts())[1]!;
     await withOrg(ctx, async (tx) => {
-      await audit(ctx, APPROVED, { targetType: 'etaText', targetId: t.id, data: { planId: '00000000-0000-4000-8000-000000000000', jobId: t.jobId, bodySha256: bodySha256(t.body) } }, tx);
-      await audit(ctx, APPROVED, { targetType: 'etaText', targetId: other.id, data: { planId: t.planId, jobId: t.jobId, bodySha256: bodySha256(t.body) } }, tx);
+      await audit(ctx, APPROVED, { targetType: 'etaText', targetId: t.id, data: { planId: '00000000-0000-4000-8000-000000000000', jobId: t.jobId, bodySha256: bodySha256(t.body), phone: t.phone } }, tx);
+      await audit(ctx, APPROVED, { targetType: 'etaText', targetId: other.id, data: { planId: t.planId, jobId: t.jobId, bodySha256: bodySha256(t.body), phone: t.phone } }, tx);
     });
     await expect(send(t.id)).rejects.toThrow(/TR-06/);
     expect(await captured()).toHaveLength(0);
@@ -184,7 +184,7 @@ describe('TR-06: the send guard trusts only the audit log', () => {
 
   it('an "approval" by a technician → refused', async () => {
     const { t } = await ctxAndDraft();
-    await db.auditEvent.createMany({ data: [{ orgId: w.orgId, actorUserId: w.tech, action: APPROVED, targetType: 'etaText', targetId: t.id, data: { planId: t.planId, jobId: t.jobId, bodySha256: bodySha256(t.body) } }] });
+    await db.auditEvent.createMany({ data: [{ orgId: w.orgId, actorUserId: w.tech, action: APPROVED, targetType: 'etaText', targetId: t.id, data: { planId: t.planId, jobId: t.jobId, bodySha256: bodySha256(t.body), phone: t.phone } }] });
     await expect(send(t.id)).rejects.toThrow(/not approved by a dispatcher/);
     expect(await captured()).toHaveLength(0);
   });
@@ -192,11 +192,65 @@ describe('TR-06: the send guard trusts only the audit log', () => {
   it('with a matching dispatcher approval it sends (negative control)', async () => {
     const { ctx, t } = await ctxAndDraft();
     await withOrg(ctx, async (tx) => {
-      await audit(ctx, APPROVED, { targetType: 'etaText', targetId: t.id, data: { planId: t.planId, jobId: t.jobId, bodySha256: bodySha256(t.body) } }, tx);
+      await audit(ctx, APPROVED, { targetType: 'etaText', targetId: t.id, data: { planId: t.planId, jobId: t.jobId, bodySha256: bodySha256(t.body), phone: t.phone } }, tx);
       await sendApprovedEta(tx, ctx, t.id);
     });
     expect(await captured()).toHaveLength(1);
     await sweep();
+  });
+});
+
+// D-101 (D-93's open item, Shane's call 2026-12-06): a text never goes to a number nobody approved. The approval event
+// records the phone (approveAndSend writes it); the send guard accepts only an approval for the draft's phone and only
+// while the job still has that phone. (The hand-written approvals above carry the phone too, as approveAndSend's do.)
+describe('D-101: the send guard matches the approved phone', () => {
+  async function approvedDraft() {
+    await as(w.admin, draftEtas, { date: w.seeded.date });
+    const ctx = await actAs(w.admin, w.slug);
+    const t = (await drafts())[0]!;
+    await withOrg(ctx, (tx) => audit(ctx, APPROVED, { targetType: 'etaText', targetId: t.id, data: { planId: t.planId, jobId: t.jobId, bodySha256: bodySha256(t.body), phone: t.phone } }, tx));
+    return { ctx, t };
+  }
+  const send = (ctx: Awaited<ReturnType<typeof actAs>>, id: string) => withOrg(ctx, (tx) => sendApprovedEta(tx, ctx, id));
+  const NEW = '918-555-0199';
+
+  it('the phone changed after the approval (editJobPhone moves the draft to the new number) → refused, asks for a fresh approval; a fresh one sends', async () => {
+    const { ctx, t } = await approvedDraft();
+    expect(t.phone).not.toBe(NEW);
+    expect((await as(w.admin, editJobPhone, { id: t.jobId, customerPhone: NEW })).redirected).toBeDefined();
+    expect((await db.etaText.findUniqueOrThrow({ where: { id: t.id } })).phone).toBe(NEW); // D-89: the draft took the new number
+    await expect(send(ctx, t.id)).rejects.toThrow(/customer phone for job J\d+ changed after its ETA text was approved\. Approve it again for the current number\. Nothing was sent\./);
+    expect(await captured()).toHaveLength(0);
+    expect((await db.etaText.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('draft');
+    // A fresh approval, for the number the job has now, sends to that number.
+    expect((await as(w.admin, approveEtas, { ids: [t.id] })).redirected).toBeDefined();
+    expect((await captured()).map((m) => m.to)).toEqual([NEW]);
+    await sweep();
+  });
+
+  it('the job’s phone differs from the approved (and drafted) number → refused, nothing captured', async () => {
+    const { ctx, t } = await approvedDraft();
+    await db.job.update({ where: { id: t.jobId }, data: { customerPhone: NEW } }); // a change that bypassed editJobPhone
+    await expect(send(ctx, t.id)).rejects.toThrow(/no longer the number its ETA text was approved for\. Approve it again/);
+    expect(await captured()).toHaveLength(0);
+  });
+
+  it('an approval event with no phone matches nothing (fails safe)', async () => {
+    await as(w.admin, draftEtas, { date: w.seeded.date });
+    const ctx = await actAs(w.admin, w.slug);
+    const t = (await drafts())[0]!;
+    await withOrg(ctx, (tx) => audit(ctx, APPROVED, { targetType: 'etaText', targetId: t.id, data: { planId: t.planId, jobId: t.jobId, bodySha256: bodySha256(t.body) } }, tx));
+    await expect(send(ctx, t.id)).rejects.toThrow(/Approve it again for the current number/);
+    expect(await captured()).toHaveLength(0);
+  });
+
+  it('approve and send refuses a draft whose number is no longer the job’s, before writing any approval', async () => {
+    await as(w.admin, draftEtas, { date: w.seeded.date });
+    const t = (await drafts())[0]!;
+    await db.job.update({ where: { id: t.jobId }, data: { customerPhone: NEW } });
+    expect((await as(w.admin, approveEtas, { ids: [t.id] })).error).toMatch(/no longer the number on its ETA draft/);
+    expect(await approvals()).toHaveLength(0);
+    expect(await captured()).toHaveLength(0);
   });
 });
 

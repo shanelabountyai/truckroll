@@ -5,6 +5,7 @@ import { Refused } from '@/core/errors';
 import { Plan as PlanSchema } from './contract';
 import { bodySha256, etaEditHint, etaFacts, etaTextProblem, type EtaFacts, type EtaJob } from './eta';
 import { draftEta, type EtaModel } from './eta-llm';
+import { refusePastDay } from './past-days';
 import { currentPlan, lockDispatch } from './plan-store';
 import { isDispatcher } from './roles';
 import { isoDay } from './time';
@@ -12,6 +13,7 @@ import { isoDay } from './time';
 // The database side of ETA texts (PRD §3, Phase 4, TR-06). Draft → (edit) → approve and send. "Send" writes a
 // CapturedMessage (no real SMS in v1, D-05/D-49) and only sendApprovedEta does it, after finding the dispatcher's
 // approval event for exactly this text in the audit log. The truckroll_phase4 trigger checks the same thing again.
+// UX-S9 (D-98): a past day's drafts and texts are read-only; every writer here calls refusePastDay on the draft's day.
 
 /** Jobs that get an ETA text: on a route and not yet reached or finished (en route still gets one: the truck is coming). */
 export const ETA_STATUSES = ['scheduled', 'en_route'] as const;
@@ -23,6 +25,7 @@ export const APPROVED = 'dispatch.eta_approved';
  * Older plans' unsent drafts for the day are discarded: they describe a plan that is no longer live.
  */
 export async function draftEtaTexts(ctx: OrgCtx, date: string, model: EtaModel | null): Promise<{ drafted: number; llm: number; template: number; skipped: number }> {
+  refusePastDay(date);
   const read = await withOrg(
     ctx,
     async (tx) => {
@@ -71,7 +74,7 @@ export async function draftEtaTexts(ctx: OrgCtx, date: string, model: EtaModel |
 }
 
 async function findDraft(tx: Tx, ctx: OrgCtx, id: string) {
-  const t = await tx.etaText.findFirst({ where: { ...inOrg(ctx), id }, include: { job: { select: { ref: true } }, plan: { select: { id: true, date: true } } } });
+  const t = await tx.etaText.findFirst({ where: { ...inOrg(ctx), id }, include: { job: { select: { ref: true, customerPhone: true } }, plan: { select: { id: true, date: true } } } });
   return t;
 }
 
@@ -100,6 +103,7 @@ export async function draftFacts(tx: Tx, ctx: OrgCtx, t: { planId: string; jobId
 export async function editEtaText(tx: Tx, ctx: OrgCtx, id: string, body: string): Promise<string> {
   const t = await findDraft(tx, ctx, id);
   if (!t) return 'notFound';
+  refusePastDay(isoDay(t.plan.date));
   if (t.status !== 'draft') throw new Refused(`The ETA text for job ${t.job.ref} was already ${t.status}; it can’t be edited.`);
   const facts = await draftFacts(tx, ctx, t);
   if (!facts) throw new Refused(`The ETA text for job ${t.job.ref} can’t be checked against its plan any more, so it can’t be edited. Draft the ETA texts again.`);
@@ -113,6 +117,7 @@ export async function editEtaText(tx: Tx, ctx: OrgCtx, id: string, body: string)
 export async function discardEtaText(tx: Tx, ctx: OrgCtx, id: string): Promise<string> {
   const t = await findDraft(tx, ctx, id);
   if (!t) return 'notFound';
+  refusePastDay(isoDay(t.plan.date));
   if (t.status !== 'draft') throw new Refused(`The ETA text for job ${t.job.ref} was already ${t.status}.`);
   await tx.etaText.update({ where: { id: t.id }, data: { status: 'discarded' } });
   await audit(ctx, 'dispatch.eta_discarded', { targetType: 'etaText', targetId: t.id, data: { jobId: t.jobId } }, tx);
@@ -134,11 +139,14 @@ export async function approveAndSend(tx: Tx, ctx: OrgCtx, ids: string[]): Promis
   const dates = new Set(rows.map((r) => isoDay(r.plan.date)));
   if (dates.size !== 1) throw new Refused('Approve the ETA texts of one day at a time.');
   const date = [...dates][0]!;
+  refusePastDay(date);
   const current = await currentPlan(tx, ctx.orgId, date);
   for (const t of rows) {
     if (t.status !== 'draft') throw new Refused(`The ETA text for job ${t.job.ref} was already ${t.status}.`);
     if (t.planId !== current?.id) throw new Refused(`The ETA text for job ${t.job.ref} was drafted for an older plan. Draft the ETA texts again for the current plan. Nothing was sent.`);
     if (!t.phone) throw new Refused(`Job ${t.job.ref} has no customer phone number, so its ETA text can’t be sent. Nothing was sent.`);
+    // D-101: the number being approved must be the job's number now (editJobPhone keeps them equal; this catches any other path).
+    if (t.job.customerPhone !== t.phone) throw new Refused(`The customer phone for job ${t.job.ref} is no longer the number on its ETA draft. Draft the ETA texts again. Nothing was sent.`);
   }
   for (const t of rows) {
     await audit(ctx, APPROVED, { targetType: 'etaText', targetId: t.id, data: { planId: t.planId, jobId: t.jobId, bodySha256: bodySha256(t.body), phone: t.phone } }, tx);
@@ -149,23 +157,31 @@ export async function approveAndSend(tx: Tx, ctx: OrgCtx, ids: string[]): Promis
 
 /**
  * TR-06, the only writer of a captured ETA message. Trusts nothing the caller says: re-reads the draft and the audit
- * log, and sends only if a dispatcher's `dispatch.eta_approved` event exists for this draft, this plan and this exact
- * body (SHA-256), and the plan is still the day's current one. Otherwise Refused and nothing is written.
+ * log, and sends only if a dispatcher's `dispatch.eta_approved` event exists for this draft, this plan, this exact
+ * body (SHA-256) and this phone number, the job's phone is still that number (D-101: a text never goes to a number
+ * nobody approved), and the plan is still the day's current one. Otherwise Refused and nothing is written.
  */
 export async function sendApprovedEta(tx: Tx, ctx: OrgCtx, id: string): Promise<void> {
   const t = await findDraft(tx, ctx, id);
   if (!t) throw new Refused('That ETA text does not exist.');
   if (t.status !== 'draft') throw new Refused(`The ETA text for job ${t.job.ref} was already ${t.status}.`);
   if (!t.phone) throw new Refused(`Job ${t.job.ref} has no customer phone number.`);
+  refusePastDay(isoDay(t.plan.date));
   const current = await currentPlan(tx, ctx.orgId, isoDay(t.plan.date));
   if (current?.id !== t.planId) throw new Refused(`The ETA text for job ${t.job.ref} belongs to an older plan.`);
   const sha = bodySha256(t.body);
   const events = await tx.auditEvent.findMany({ where: { orgId: ctx.orgId, action: APPROVED, targetType: 'etaText', targetId: t.id }, orderBy: { id: 'desc' } });
-  const approval = events.find((e) => {
+  const forText = events.filter((e) => {
     const d = (e.data ?? {}) as { bodySha256?: unknown; planId?: unknown };
     return d.bodySha256 === sha && d.planId === t.planId; // an edit changes the hash, so an older approval can't match
   });
+  // D-101: the approval names the number it was approved for; one for another number (the phone was changed after
+  // it, D-89) doesn't count. An event without a phone matches nothing.
+  const approval = forText.find((e) => ((e.data ?? {}) as { phone?: unknown }).phone === t.phone);
+  const fresh = `Approve it again for the current number. Nothing was sent.`;
+  if (!approval && forText.length) throw new Refused(`The customer phone for job ${t.job.ref} changed after its ETA text was approved. ${fresh}`);
   if (!approval?.actorUserId) throw new Refused(`TR-06: the ETA text for job ${t.job.ref} has no dispatcher approval for this exact text. Nothing was sent.`);
+  if (t.job.customerPhone !== t.phone) throw new Refused(`The customer phone for job ${t.job.ref} is no longer the number its ETA text was approved for. ${fresh}`);
   const approver = await tx.membership.findUnique({ where: { orgId_userId: { orgId: ctx.orgId, userId: approval.actorUserId } }, select: { role: true } });
   if (!approver || !isDispatcher(approver.role)) throw new Refused(`TR-06: the ETA text for job ${t.job.ref} was not approved by a dispatcher. Nothing was sent.`);
   const msg = await tx.capturedMessage.create({ data: { to: t.phone, subject: 'sms', body: t.body }, select: { id: true } });

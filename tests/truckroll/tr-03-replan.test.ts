@@ -12,7 +12,7 @@ import { dayOf } from '@/lib/dispatch/time';
 import { resetAuthTables } from '../helpers/auth';
 import { NavSignal } from '../helpers/next';
 import { actAs, addMember, makeOrg } from '../helpers/org';
-import { seedFixtureDay, translatedGolden, type Seeded } from './dispatch-db';
+import { seedFixtureDay, TEST_DAY, translatedGolden, type Seeded } from './dispatch-db';
 import { requireSolver, ROOT } from './helpers';
 import { AS_OF, EMERGENCY, PINS, STATUS } from './replan-scenario';
 
@@ -37,7 +37,7 @@ let seeded: Seeded;
 let basePlanId: string;
 let adminId: string;
 
-const emergencyForm = { date: '2026-11-16', asOf: '10:40', ref: EMERGENCY.id, customer: EMERGENCY.customer, address: EMERGENCY.address, lat: EMERGENCY.location.lat, lng: EMERGENCY.location.lng, windowEnd: '12:40', durationMin: EMERGENCY.durationMin, skill: EMERGENCY.skill };
+const emergencyForm = { date: TEST_DAY, asOf: '10:40', ref: EMERGENCY.id, customer: EMERGENCY.customer, address: EMERGENCY.address, lat: EMERGENCY.location.lat, lng: EMERGENCY.location.lng, windowEnd: '12:40', durationMin: EMERGENCY.durationMin, skill: EMERGENCY.skill };
 
 beforeEach(async () => {
   await resetAuthTables();
@@ -72,7 +72,7 @@ const started = Object.keys(STATUS);
 
 /** The committed solver re-plan of the scenario, onto this test's rows (`e1040` = the emergency's row id). */
 function translatedReplan(e1040: string): Plan {
-  const g = JSON.parse(readFileSync(join(ROOT, 'fixtures/replan/demo-1040.plan.json'), 'utf8')) as Plan;
+  const g = { ...(JSON.parse(readFileSync(join(ROOT, 'fixtures/replan/demo-1040.plan.json'), 'utf8')) as Plan), date: seeded.date };
   const job = (id: string) => (id === EMERGENCY.id ? e1040 : seeded.job.get(id)!);
   for (const r of g.routes) {
     r.techId = seeded.tech.get(r.techId)!;
